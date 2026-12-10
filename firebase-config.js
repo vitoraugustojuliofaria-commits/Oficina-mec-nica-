@@ -14,10 +14,11 @@
 // Enquanto os campos estiverem vazios, o app continua funcionando
 // só neste navegador (modo local), sem login na nuvem.
 window.FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyD61GP04FyaFlvvqWRRk4hrx47ua4ZHA2o",
+  authDomain: "oficina-mecanica-310724.firebaseapp.com",
+  projectId: "oficina-mecanica-310724",
+  storageBucket: "oficina-mecanica-310724.firebasestorage.app",
+  messagingSenderId: "774131949360",
+  appId: "1:774131949360:web:f4742c46c3b80574f2f2f5",
+  measurementId: "G-70NSH3B3Q1"
 };
