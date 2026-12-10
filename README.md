@@ -23,8 +23,7 @@ O ícone do app é um arquivo SVG (`icon.svg`): o conector do GitHub usado para 
 
 1. Abra o site publicado (Vercel) ou abra o arquivo `index.html` no navegador.
 2. Cadastre um cliente, depois um veículo e, por fim, uma ordem de serviço.
-3. Os dados ficam salvos no navegador (localStorage). O app começa vazio — não há dados reais cadastrados.
-4. O botão **“Adicionar dados de exemplo”** cria um cliente, veículo e ordem fictícios para testar. Use **“Limpar dados”** para apagar tudo.
+3. Os dados ficam salvos no navegador (localStorage). O app começa vazio — não há dados reais cadastrados. Use **“Limpar dados”** para apagar tudo.
 
 ## Arquivos
 

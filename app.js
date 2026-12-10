@@ -1,6 +1,5 @@
 // Oficina Mecânica — app estático, dados salvos em localStorage.
-// Começa vazio. O botão "Adicionar dados de exemplo" cria dados fictícios
-// claramente marcados como exemplo, que podem ser apagados em "Limpar dados".
+// Começa vazio.
 const KEY = "oficina-mecanica-v1";
 const STATUS = {
   "aguardando": "Aguardando",
@@ -344,19 +343,7 @@ $("#form-os").addEventListener("submit", (e) => {
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 
-// ---------- Exemplo / limpar ----------
-$("#btn-exemplo").addEventListener("click", () => {
-  if (db.clientes.length || db.veiculos.length || db.ordens.length) { alert("Já há dados cadastrados. Limpe os dados primeiro para carregar o exemplo."); return; }
-  if (!confirm("Adicionar dados de EXEMPLO (fictícios) para testar o app? Você pode apagar tudo em 'Limpar dados'.")) return;
-  const c = { id: uid(), nome: "Cliente Exemplo", telefone: "(11) 99999-0000", email: "exemplo@teste.com" };
-  const v = { id: uid(), placa: "EXM1P23", clienteId: c.id, marca: "Fiat", modelo: "Uno Mille", ano: "2012", cor: "Prata", km: "120000" };
-  const os = { id: uid(), numero: db.seq++, veiculoId: v.id, problema: "Troca de pastilha de freio e revisão", previsao: "", kmEntrada: "120000", obs: "Exemplo fictício", status: "em-servico", desconto: 20, itens: [
-    { id: uid(), tipo: "peca", descricao: "Pastilha de freio", qtd: 2, preco: 150 },
-    { id: uid(), tipo: "servico", descricao: "Mão de obra — freio", qtd: 1, preco: 120 }
-  ], entregueEm: null };
-  db.clientes.push(c); db.veiculos.push(v); db.ordens.push(os);
-  save(db); renderAll();
-});
+// ---------- Limpar ----------
 $("#btn-limpar").addEventListener("click", () => {
   if (!confirm("Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
   db = { clientes: [], veiculos: [], ordens: [], seq: 1 };
