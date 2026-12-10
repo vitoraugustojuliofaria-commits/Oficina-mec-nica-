@@ -30,6 +30,8 @@
     </div>
   </div>
   <div class="top-actions">
+    <span id="conta-email" class="conta-email hidden"></span>
+    <button class="btn btn-ghost hidden" id="btn-sair" type="button">Sair</button>
     <button class="btn btn-ghost danger" id="btn-limpar" type="button">Limpar dados</button>
   </div>
 </header>
@@ -43,6 +45,33 @@
 </nav>
 
 <main>
+  <!-- LOGIN / CONTA NA NUVEM -->
+  <section id="tela-login" class="tela-login hidden">
+    <div class="card login-card">
+      <h2>Entrar na sua conta</h2>
+      <p class="muted">Entre para salvar seus dados na nuvem. Cada pessoa vê só os dados dela, em qualquer aparelho.</p>
+      <form id="form-login" class="form">
+        <label>E-mail
+          <input id="login-email" type="email" required autocomplete="email" placeholder="voce@email.com">
+        </label>
+        <label>Senha
+          <input id="login-senha" type="password" required autocomplete="current-password" placeholder="Sua senha">
+        </label>
+        <p id="login-erro" class="login-erro" role="alert"></p>
+        <p id="login-msg" class="login-msg"></p>
+        <div class="form-actions">
+          <button class="btn btn-primary" id="btn-entrar" type="button">Entrar</button>
+          <button class="btn btn-ghost" id="btn-criar-conta" type="button">Criar conta</button>
+        </div>
+      </form>
+      <div class="form-actions">
+        <button class="btn btn-ghost" id="btn-google" type="button">Entrar com Google</button>
+        <button class="btn btn-ghost" id="btn-esqueci-senha" type="button">Esqueci minha senha</button>
+      </div>
+      <p class="muted">Ainda não tem conta? Digite e-mail e senha e toque em “Criar conta”.</p>
+    </div>
+  </section>
+
   <!-- PAINEL -->
   <section id="tab-painel" class="panel active">
     <div class="cards">
@@ -201,6 +230,14 @@
         <button class="btn btn-ghost" id="btn-reset-ordem-abas" type="button">Voltar à ordem padrão</button>
       </div>
     </div>
+    <div class="card config-conta">
+      <h3 style="margin:0">Conta — login na nuvem</h3>
+      <p class="muted" id="conta-status" style="margin:0">Login na nuvem ainda não configurado — seus dados continuam salvos só neste navegador</p>
+      <div class="form-actions">
+        <button class="btn btn-primary hidden" id="btn-ir-login" type="button">Entrar / criar conta</button>
+      </div>
+      <p class="muted" style="margin:0">Com o login ativado, cada pessoa entra com a conta dela e vê só os dados dela, em qualquer aparelho. O nome da oficina, as cores e a ordem das abas continuam salvas só neste navegador.</p>
+    </div>
   </section>
 </main>
 
@@ -221,7 +258,9 @@
     </div>
   </form>
 </dialog>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script type="module" src="firebase-sync.js"></script>
 <script>
   // Registra o service worker para uso offline e instalação como app (PWA).
   if ("serviceWorker" in navigator) {

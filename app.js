@@ -17,7 +17,12 @@ function load() {
   } catch (e) { /* dados corrompidos: recomeça vazio */ }
   return { clientes: [], veiculos: [], ordens: [], seq: 1 };
 }
-function save(data) { localStorage.setItem(KEY, JSON.stringify(data)); }
+function save(data) {
+  localStorage.setItem(KEY, JSON.stringify(data));
+  // Se alguém está logado na nuvem, envia a mudança para o Firestore
+  // (com atraso curto, para não mandar uma vez a cada tecla).
+  try { if (window.OficinaFirebase) window.OficinaFirebase.agendarSync(); } catch (e) { /* modo local */ }
+}
 
 // ---------- Nome da oficina (por usuário/navegador) ----------
 // Chave separada dos dados: "Limpar dados" não apaga o nome da oficina.
@@ -369,10 +374,15 @@ $("#form-os").addEventListener("submit", (e) => {
 
 // ---------- Limpar ----------
 $("#btn-limpar").addEventListener("click", () => {
-  if (!confirm("Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
+  const naNuvem = !!(window.OficinaFirebase && window.OficinaFirebase.usuario);
+  if (!confirm(naNuvem
+    ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
+    : "Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
   db = { clientes: [], veiculos: [], ordens: [], seq: 1 };
   ordemAberta = null;
   save(db); renderAll();
+  // Garante que a nuvem também fique vazia (o save() já agenda o envio).
+  try { if (window.OficinaFirebase) window.OficinaFirebase.sincronizarAgora(); } catch (e) { /* modo local */ }
 });
 
 // ---------- Editar nome da oficina ----------

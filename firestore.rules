@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Regras do Firestore do app Oficina Mecânica.
+// Cada usuário só lê e escreve os próprios dados, em users/{uid}/**.
+// Ninguém logado vê os dados de outra pessoa, e ninguém sem login lê nada.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
