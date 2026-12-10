@@ -330,6 +330,16 @@ body.precisa-login .footer { display: none; }
   background: var(--branco);
 }
 .assinatura-linha > div { flex: 1; min-width: 180px; }
+.planos-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.plano-card { display: grid; gap: 6px; align-content: start; }
+.plano-card h4 { margin: 0; font-size: 18px; }
+.plano-card p { margin: 0; }
+.plano-preco { font-size: 26px; font-weight: 800; }
+.plano-preco .muted { font-size: 14px; font-weight: 400; }
+.plano-destaque { border: 2px solid var(--laranja); }
+.dialog-planos { max-width: 720px; width: calc(100vw - 32px); }
+.dialog-planos ul { margin: 0 0 12px; padding-left: 20px; }
+.dialog-planos h4 { margin: 14px 0 6px; }
 
 /* ---------- Configurações: ordem das abas ---------- */
 .config-abas { display: grid; gap: 12px; }

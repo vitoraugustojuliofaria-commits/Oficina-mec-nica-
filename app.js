@@ -561,6 +561,44 @@ function textoPlano(p) {
   }
   return "";
 }
+// ---------- Preços dos planos ----------
+// Mensal R$ 30 · Trimestral R$ 81 (3×30 = 90, −10% = economiza R$ 9)
+// Anual R$ 288 (12×30 = 360, −20% = economiza R$ 72).
+// Não há pagamento dentro do app: a assinatura é liberada pelo dono
+// da oficina após o pagamento ser combinado com ele.
+const PLANOS = {
+  mensal: { nome: "Mensal", total: 30, porMes: 30, duracao: "30 dias", desconto: 0, economia: 0, semDesconto: 30 },
+  trimestral: { nome: "Trimestral", total: 81, porMes: 27, duracao: "90 dias", desconto: 10, economia: 9, semDesconto: 90 },
+  anual: { nome: "Anual", total: 288, porMes: 24, duracao: "1 ano", desconto: 20, economia: 72, semDesconto: 360 },
+};
+function brlPlano(v) { return "R$ " + Number(v).toFixed(0).replace(".", ","); }
+function abrirPlanos() {
+  const p = obterPlano();
+  const atual = document.getElementById("planos-plano-atual");
+  if (atual) atual.textContent = "Seu plano atual: " + (textoPlano(p) || "modo local (sem login)");
+  const msg = document.getElementById("planos-msg");
+  if (msg) { msg.textContent = ""; msg.classList.add("hidden"); }
+  const dlg = document.getElementById("dialog-planos");
+  if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+}
+(function () {
+  const btn = document.getElementById("btn-ver-planos");
+  if (btn) btn.addEventListener("click", abrirPlanos);
+  const fechar = document.getElementById("btn-fechar-planos");
+  if (fechar) fechar.addEventListener("click", () => {
+    const dlg = document.getElementById("dialog-planos");
+    if (dlg) dlg.close();
+  });
+  document.querySelectorAll("[data-assinar-plano]").forEach((b) => b.addEventListener("click", () => {
+    const plano = PLANOS[b.dataset.assinarPlano];
+    if (!plano) return;
+    const msg = document.getElementById("planos-msg");
+    if (msg) {
+      msg.textContent = "Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta. O pagamento não é feito aqui no app.";
+      msg.classList.remove("hidden");
+    }
+  }));
+})();
 // true = bloqueado (e mostra o aviso). Usado em tudo que cria ou muda dados.
 function planoBloqueiaEdicao() {
   if (!obterPlano().somenteLeitura) return false;

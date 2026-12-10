@@ -1,6 +1,6 @@
 // Oficina Mecânica — service worker: cache do app shell para uso offline.
 // Versão do cache: mude CACHE_NAME quando os arquivos do app mudarem.
-const CACHE_NAME = "oficina-mecanica-v16";
+const CACHE_NAME = "oficina-mecanica-v17";
 const APP_SHELL = [
   "./",
   "./index.html",
