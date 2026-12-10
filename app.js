@@ -130,8 +130,12 @@ function totais(os) {
   const pecas = os.itens.filter((i) => i.tipo === "peca").reduce((s, i) => s + i.qtd * i.preco, 0);
   const mao = os.itens.filter((i) => i.tipo === "servico").reduce((s, i) => s + i.qtd * i.preco, 0);
   const subtotal = pecas + mao;
-  const desconto = Number(os.desconto) || 0;
-  return { pecas, mao, subtotal, desconto, total: Math.max(0, subtotal - desconto) };
+  const descontoValor = Number(os.desconto) || 0;
+  const descontoTipo = os.descontoTipo === "porcentagem" ? "porcentagem" : "real";
+  const desconto = descontoTipo === "porcentagem"
+    ? Math.min(subtotal, subtotal * Math.max(0, Math.min(100, descontoValor)) / 100)
+    : Math.max(0, descontoValor);
+  return { pecas, mao, subtotal, desconto, descontoTipo, descontoValor, total: Math.max(0, subtotal - desconto) };
 }
 
 // ---------- Tabs ----------
@@ -273,14 +277,15 @@ function renderDetalhe() {
       <button class="btn btn-primary" type="submit">Adicionar item</button>
     </form>
     <div class="row" style="margin-top:12px">
-      <label>Desconto (R$) <input id="det-desconto" type="number" min="0" step="0.01" value="${o.desconto || 0}"></label>
+      <label>Desconto (<span id="det-desconto-unidade">${t.descontoTipo === "porcentagem" ? "%" : "R$"}</span>) <input id="det-desconto" type="number" min="0" ${t.descontoTipo === "porcentagem" ? 'max="100" step="0.1"' : 'step="0.01"'} value="${o.desconto || 0}"></label>
+      <label>Tipo de desconto <select id="det-desconto-tipo"><option value="real" ${t.descontoTipo !== "porcentagem" ? "selected" : ""}>R$ (valor fixo)</option><option value="porcentagem" ${t.descontoTipo === "porcentagem" ? "selected" : ""}>% (porcentagem)</option></select></label>
       <label>Observações <input id="det-obs" value="${esc(o.obs || "")}"></label>
     </div>
     <div class="totais">
       <div><span>Peças</span><span>${brl(t.pecas)}</span></div>
       <div><span>Mão de obra</span><span>${brl(t.mao)}</span></div>
       <div><span>Subtotal</span><span>${brl(t.subtotal)}</span></div>
-      <div><span>Desconto</span><span>− ${brl(t.desconto)}</span></div>
+      <div><span>Desconto${t.descontoTipo === "porcentagem" ? ` (${t.descontoValor}%)` : ""}</span><span>− ${brl(t.desconto)}</span></div>
       <div class="total"><span>Total</span><span>${brl(t.total)}</span></div>
     </div>
     <div class="form-actions" style="margin-top:12px">
@@ -303,8 +308,18 @@ function renderDetalhe() {
     o.itens = o.itens.filter((it) => it.id !== b.dataset.removerItem);
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   }));
+  $("#det-desconto-tipo").addEventListener("change", (e) => {
+    const pct = e.target.value === "porcentagem";
+    $("#det-desconto-unidade").textContent = pct ? "%" : "R$";
+    const input = $("#det-desconto");
+    input.step = pct ? "0.1" : "0.01";
+    if (pct) { input.max = "100"; if (Number(input.value) > 100) input.value = "100"; }
+    else input.removeAttribute("max");
+  });
   $("#btn-salvar-detalhe").addEventListener("click", () => {
-    o.desconto = Number($("#det-desconto").value) || 0;
+    o.descontoTipo = $("#det-desconto-tipo").value === "porcentagem" ? "porcentagem" : "real";
+    const d = Number($("#det-desconto").value) || 0;
+    o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
     o.obs = $("#det-obs").value.trim();
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
     alert("Ordem salva.");
@@ -339,7 +354,7 @@ $("#form-veiculo").addEventListener("submit", (e) => {
 });
 $("#form-os").addEventListener("submit", (e) => {
   e.preventDefault();
-  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, itens: [], entregueEm: null });
+  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, descontoTipo: "real", itens: [], entregueEm: null });
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 
