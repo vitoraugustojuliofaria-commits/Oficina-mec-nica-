@@ -18,10 +18,87 @@ function load() {
   return { clientes: [], veiculos: [], ordens: [], seq: 1 };
 }
 function save(data) {
-  localStorage.setItem(KEY, JSON.stringify(data));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch (e) {
+    // Armazenamento cheio (fotos grandes demais, por exemplo): os dados
+    // continuam na tela, mas avisa para não perder nada sem saber.
+    if (e && (e.name === "QuotaExceededError" || e.code === 22)) {
+      alert("Não foi possível salvar — o armazenamento deste navegador está cheio. Remova algumas fotos do checklist para liberar espaço e tente de novo.");
+      return;
+    }
+    throw e;
+  }
   // Se alguém está logado na nuvem, envia a mudança para o Firestore
   // (com atraso curto, para não mandar uma vez a cada tecla).
   try { if (window.OficinaFirebase) window.OficinaFirebase.agendarSync(); } catch (e) { /* modo local */ }
+}
+
+// ---------- Checklist de entrada (vistoria) ----------
+const COMBUSTIVEL_OPCOES = ["Reserva", "1/4", "1/2", "3/4", "Cheio"];
+const CONDICOES_CHECKLIST = ["OK", "Riscado", "Amassado", "Quebrado", "Faltando", "Outro"];
+const FOTO_MAX_BYTES = 700 * 1024; // após comprimir; acima disso a foto é recusada
+function normalizarChecklist(o) {
+  if (!o.checklist || typeof o.checklist !== "object") o.checklist = { combustivel: "", itens: [] };
+  if (typeof o.checklist.combustivel !== "string") o.checklist.combustivel = "";
+  if (!Array.isArray(o.checklist.itens)) o.checklist.itens = [];
+  o.checklist.itens.forEach((it) => {
+    if (!it.id) it.id = uid();
+    if (typeof it.peca !== "string") it.peca = "";
+    if (typeof it.condicao !== "string") it.condicao = "OK";
+    if (typeof it.obs !== "string") it.obs = "";
+    if (typeof it.foto !== "string") it.foto = "";
+  });
+  return o.checklist;
+}
+// Lê os campos do checklist da tela para o objeto da ordem (sem re-renderizar).
+function lerChecklistDaTela(o) {
+  const cl = normalizarChecklist(o);
+  const selComb = document.getElementById("det-combustivel");
+  if (selComb) cl.combustivel = selComb.value;
+  document.querySelectorAll("#checklist-itens .check-item").forEach((linha) => {
+    const it = cl.itens.find((x) => x.id === linha.dataset.id);
+    if (!it) return;
+    const peca = linha.querySelector('[data-campo="peca"]');
+    const cond = linha.querySelector('[data-campo="condicao"]');
+    const obs = linha.querySelector('[data-campo="obs"]');
+    if (peca) it.peca = peca.value;
+    if (cond) it.condicao = cond.value;
+    if (obs) it.obs = obs.value;
+  });
+  return cl;
+}
+// Comprime a foto no navegador (máx. 1024 px no lado maior, JPEG 0.7)
+// e devolve um data URL. Rejeita se mesmo comprimida ficar grande demais.
+function comprimirFoto(arquivo) {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+    leitor.onerror = () => reject(new Error("leitura"));
+    leitor.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("imagem"));
+      img.onload = () => {
+        const escala = Math.min(1, 1024 / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * escala));
+        canvas.height = Math.max(1, Math.round(img.height * escala));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          if (!blob) { reject(new Error("compressao")); return; }
+          const leitor2 = new FileReader();
+          leitor2.onerror = () => reject(new Error("leitura"));
+          leitor2.onload = () => {
+            const url = String(leitor2.result || "");
+            if (url.length > FOTO_MAX_BYTES) reject(new Error("grande"));
+            else resolve(url);
+          };
+          leitor2.readAsDataURL(blob);
+        }, "image/jpeg", 0.7);
+      };
+      img.src = String(leitor.result);
+    };
+    leitor.readAsDataURL(arquivo);
+  });
 }
 
 // ---------- Nome da oficina (por usuário/navegador) ----------
@@ -268,6 +345,37 @@ function renderDetalhe() {
     <select id="det-status">${Object.entries(STATUS).map(([k, label]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${label}</option>`).join("")}</select></div>
     <p>${esc(o.problema)}</p>
     <p class="muted">Cliente: ${esc(clienteNome(v ? v.clienteId : ""))} · Km entrada: ${o.kmEntrada || "—"} · Previsão: ${o.previsao || "—"}</p>
+    <h4>Checklist de entrada — vistoria do veículo</h4>
+    <div class="checklist">
+      <div class="row">
+        <label>Combustível na entrada
+          <select id="det-combustivel">
+            <option value="">Selecione…</option>
+            ${COMBUSTIVEL_OPCOES.map((n) => `<option value="${n}" ${normalizarChecklist(o).combustivel === n ? "selected" : ""}>${n}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <div id="checklist-itens">
+        ${normalizarChecklist(o).itens.length ? normalizarChecklist(o).itens.map((it) => `
+        <div class="check-item" data-id="${it.id}">
+          <div class="row">
+            <label>Peça <input data-campo="peca" value="${esc(it.peca)}" placeholder="Ex.: Para-choque"></label>
+            <label>Condição <select data-campo="condicao">${CONDICOES_CHECKLIST.map((c) => `<option value="${c}" ${it.condicao === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+          </div>
+          <label>Detalhe / defeito <input data-campo="obs" value="${esc(it.obs)}" placeholder="Ex.: trinca no canto direito"></label>
+          <div class="check-foto">
+            ${it.foto ? `<a href="${it.foto}" target="_blank" rel="noopener"><img class="check-foto-thumb" src="${it.foto}" alt="Foto de ${esc(it.peca || "peça")}"></a>
+            <button class="btn btn-ghost btn-small" data-remover-foto="${it.id}" type="button">Remover foto</button>` : ""}
+            <label class="btn btn-ghost btn-small check-foto-btn">${it.foto ? "Trocar foto" : "📷 Adicionar foto"}<input type="file" accept="image/*" capture="environment" data-foto-item="${it.id}" class="hidden"></label>
+          </div>
+          <button class="btn btn-ghost btn-small" data-remover-check-item="${it.id}" type="button">Remover item</button>
+        </div>`).join("") : '<p class="muted">Nenhum item ainda. Toque em + Novo item e registre cada peça com defeito — é a prova de como o carro chegou.</p>'}
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary btn-small" id="btn-novo-check-item" type="button">+ Novo item</button>
+      </div>
+      <p class="muted">As fotos ficam salvas neste aparelho.</p>
+    </div>
     <h4>Itens do orçamento</h4>
     ${o.itens.length ? `<table><thead><tr><th>Tipo</th><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th><th></th></tr></thead><tbody>
       ${o.itens.map((it) => `<tr><td>${it.tipo === "peca" ? "Peça" : "Serviço"}</td><td>${esc(it.descricao)}</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td><td><button class="btn btn-ghost btn-small" data-remover-item="${it.id}" type="button">Remover</button></td></tr>`).join("")}
@@ -304,6 +412,43 @@ function renderDetalhe() {
     if (o.status !== "entregue") o.entregueEm = null;
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   });
+  // ---------- Checklist de entrada ----------
+  $("#det-combustivel").addEventListener("change", (e) => {
+    normalizarChecklist(o).combustivel = e.target.value;
+    save(db);
+  });
+  // Edição dos itens: atualiza a ordem na hora, sem re-renderizar.
+  el.querySelectorAll("#checklist-itens .check-item [data-campo]").forEach((campo) => {
+    campo.addEventListener("input", () => { lerChecklistDaTela(o); save(db); });
+  });
+  $("#btn-novo-check-item").addEventListener("click", () => {
+    lerChecklistDaTela(o);
+    normalizarChecklist(o).itens.push({ id: uid(), peca: "", condicao: "OK", obs: "", foto: "" });
+    save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
+  });
+  el.querySelectorAll("[data-remover-check-item]").forEach((b) => b.addEventListener("click", () => {
+    lerChecklistDaTela(o);
+    normalizarChecklist(o).itens = normalizarChecklist(o).itens.filter((it) => it.id !== b.dataset.removerCheckItem);
+    save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
+  }));
+  el.querySelectorAll("[data-remover-foto]").forEach((b) => b.addEventListener("click", () => {
+    const it = normalizarChecklist(o).itens.find((x) => x.id === b.dataset.removerFoto);
+    if (it) it.foto = "";
+    save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
+  }));
+  el.querySelectorAll("[data-foto-item]").forEach((input) => input.addEventListener("change", async () => {
+    const arquivo = input.files && input.files[0];
+    if (!arquivo) return;
+    const it = normalizarChecklist(o).itens.find((x) => x.id === input.dataset.fotoItem);
+    if (!it) return;
+    try {
+      it.foto = await comprimirFoto(arquivo);
+      save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
+    } catch (e) {
+      alert("Não foi possível salvar a foto — ela é grande demais. Tente uma foto menor ou remova outra foto.");
+      input.value = "";
+    }
+  }));
   $("#form-item").addEventListener("submit", (e) => {
     e.preventDefault();
     o.itens.push({ id: uid(), tipo: $("#it-tipo").value, descricao: $("#it-desc").value.trim(), qtd: Number($("#it-qtd").value), preco: Number($("#it-preco").value) });
@@ -326,6 +471,7 @@ function renderDetalhe() {
     const d = Math.round(Number($("#det-desconto").value) || 0);
     o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
     o.obs = $("#det-obs").value.trim();
+    lerChecklistDaTela(o);
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
     const btn = document.getElementById("btn-salvar-detalhe");
     if (btn) {
@@ -368,7 +514,7 @@ $("#form-veiculo").addEventListener("submit", (e) => {
 });
 $("#form-os").addEventListener("submit", (e) => {
   e.preventDefault();
-  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, descontoTipo: "real", itens: [], entregueEm: null });
+  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, descontoTipo: "real", itens: [], checklist: { combustivel: "", itens: [] }, entregueEm: null });
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 

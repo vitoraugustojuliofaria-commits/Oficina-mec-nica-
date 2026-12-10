@@ -134,10 +134,38 @@ if (!configurado) {
       function docDados(uid) {
         return fsMod.doc(dbFirestore, "users", uid, "data");
       }
+      // Fotos do checklist ficam só neste aparelho: um documento do
+      // Firestore tem limite de 1 MB, e as fotos estourariam esse limite.
+      // Se os dados com fotos forem grandes demais, envia o resto sem
+      // as fotos (a ordem continua na nuvem, sem foto).
+      function dadosParaNuvem() {
+        const dados = normalizarDados(typeof db !== "undefined" ? db : null);
+        if (JSON.stringify(dados).length <= 900000) return dados;
+        const semFotos = JSON.parse(JSON.stringify(dados));
+        semFotos.ordens.forEach((ordem) => {
+          if (ordem.checklist && Array.isArray(ordem.checklist.itens)) {
+            ordem.checklist.itens.forEach((it) => { it.foto = ""; });
+          }
+        });
+        return semFotos;
+      }
       async function enviarParaNuvem() {
         if (!uidAtual) return;
-        const dados = normalizarDados(typeof db !== "undefined" ? db : null);
-        await fsMod.setDoc(docDados(uidAtual), { ...dados, updatedAt: fsMod.serverTimestamp() });
+        try {
+          await fsMod.setDoc(docDados(uidAtual), { ...dadosParaNuvem(), updatedAt: fsMod.serverTimestamp() });
+        } catch (e) {
+          // Documento grande demais (ou outra falha de escrita): tenta
+          // sem as fotos; se ainda assim falhar, mantém só o local.
+          try {
+            const dados = normalizarDados(typeof db !== "undefined" ? db : null);
+            dados.ordens.forEach((ordem) => {
+              if (ordem.checklist && Array.isArray(ordem.checklist.itens)) {
+                ordem.checklist.itens.forEach((it) => { it.foto = ""; });
+              }
+            });
+            await fsMod.setDoc(docDados(uidAtual), { ...dados, updatedAt: fsMod.serverTimestamp() });
+          } catch (e2) { /* fica só no local, sem quebrar o app */ }
+        }
       }
       window.OficinaFirebase.agendarSync = () => {
         if (!uidAtual) return;

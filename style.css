@@ -244,6 +244,39 @@ body.precisa-login .tabs { display: none; }
 body.precisa-login main .panel { display: none; }
 body.precisa-login .footer { display: none; }
 
+/* ---------- Checklist de entrada (vistoria) ---------- */
+.checklist { display: grid; gap: 12px; margin-bottom: 8px; }
+.check-item {
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 10px;
+  background: var(--branco);
+}
+.check-item label { display: block; font-size: 14px; font-weight: 600; }
+.check-item input, .check-item select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+}
+.check-foto { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.check-foto-thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--borda);
+  display: block;
+}
+.check-foto-btn { cursor: pointer; }
+
 /* ---------- Configurações: ordem das abas ---------- */
 .config-abas { display: grid; gap: 12px; }
 .ordem-abas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
