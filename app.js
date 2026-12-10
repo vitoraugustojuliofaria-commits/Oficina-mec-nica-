@@ -26,6 +26,14 @@ function save(data) { localStorage.setItem(KEY, JSON.stringify(data)); }
 const CONFIG_KEY = "oficina-mecanica-config";
 const NOME_PADRAO = "Oficina Mecânica";
 const CORES_PADRAO = { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" };
+const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "configuracoes"];
+const ROTULOS_ABAS = {
+  painel: "Painel",
+  ordens: "Ordens de serviço",
+  veiculos: "Veículos",
+  clientes: "Clientes",
+  configuracoes: "Configurações"
+};
 const PRESETS_CORES = {
   original: { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" },
   azul: { principal: "#2563eb", grafite: "#1e293b", fundo: "#eef2f7" },
@@ -41,8 +49,16 @@ function normalizarCores(cores) {
     fundo: corValida(c.fundo) ? c.fundo.toLowerCase() : CORES_PADRAO.fundo
   };
 }
+function normalizarOrdemAbas(ordem) {
+  const lista = Array.isArray(ordem) ? ordem : [];
+  const valida = lista.filter((id) => ORDEM_ABAS_PADRAO.includes(id));
+  const semRepetir = [...new Set(valida)];
+  // Aba nova (ou que faltava na lista salva) volta no fim, na ordem padrão.
+  ORDEM_ABAS_PADRAO.forEach((id) => { if (!semRepetir.includes(id)) semRepetir.push(id); });
+  return semRepetir;
+}
 function loadConfig() {
-  let base = { nomeOficina: NOME_PADRAO, cores: { ...CORES_PADRAO } };
+  let base = { nomeOficina: NOME_PADRAO, cores: { ...CORES_PADRAO }, ordemAbas: [...ORDEM_ABAS_PADRAO] };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (raw) {
@@ -52,6 +68,7 @@ function loadConfig() {
           base.nomeOficina = c.nomeOficina.trim().slice(0, 60);
         }
         base.cores = normalizarCores(c.cores);
+        base.ordemAbas = normalizarOrdemAbas(c.ordemAbas);
       }
     }
   } catch (e) { /* config corrompida: volta ao padrão */ }
@@ -85,7 +102,16 @@ function aplicarNomeOficina() {
   if (h1) h1.textContent = nome;
   document.title = nome + " — Gestão";
 }
-function aplicarConfig() { aplicarNomeOficina(); aplicarCores(); }
+function aplicarOrdemAbas() {
+  const nav = document.querySelector(".tabs");
+  if (!nav) return;
+  const ordem = normalizarOrdemAbas(config.ordemAbas);
+  config.ordemAbas = ordem;
+  const botoes = {};
+  nav.querySelectorAll(".tab").forEach((b) => { botoes[b.dataset.tab] = b; });
+  ordem.forEach((id) => { if (botoes[id]) nav.appendChild(botoes[id]); });
+}
+function aplicarConfig() { aplicarNomeOficina(); aplicarCores(); aplicarOrdemAbas(); }
 aplicarConfig();
 let db = load();
 let ordemAberta = null;
@@ -417,6 +443,69 @@ $("#btn-limpar").addEventListener("click", () => {
     sincronizarControles();
   });
   sincronizarControles();
+})();
+
+// ---------- Configurações: ordem das abas ----------
+(function () {
+  const lista = document.getElementById("ordem-abas-lista");
+  const btnReset = document.getElementById("btn-reset-ordem-abas");
+  if (!lista || !btnReset) return;
+  function renderOrdemAbas() {
+    const ordem = normalizarOrdemAbas(config.ordemAbas);
+    lista.innerHTML = "";
+    ordem.forEach((id, i) => {
+      const li = document.createElement("li");
+      li.className = "ordem-aba-linha";
+      const pos = document.createElement("span");
+      pos.className = "ordem-aba-pos";
+      pos.textContent = (i + 1) + "º";
+      const rotulo = document.createElement("span");
+      rotulo.className = "ordem-aba-rotulo";
+      rotulo.textContent = ROTULOS_ABAS[id] || id;
+      const botoes = document.createElement("span");
+      botoes.className = "ordem-aba-botoes";
+      const btnSubir = document.createElement("button");
+      btnSubir.type = "button";
+      btnSubir.className = "btn btn-ghost btn-small";
+      btnSubir.textContent = "↑";
+      btnSubir.title = "Mover para cima";
+      btnSubir.setAttribute("aria-label", "Mover " + (ROTULOS_ABAS[id] || id) + " para cima");
+      btnSubir.disabled = i === 0;
+      btnSubir.addEventListener("click", () => moverAba(id, -1));
+      const btnDescer = document.createElement("button");
+      btnDescer.type = "button";
+      btnDescer.className = "btn btn-ghost btn-small";
+      btnDescer.textContent = "↓";
+      btnDescer.title = "Mover para baixo";
+      btnDescer.setAttribute("aria-label", "Mover " + (ROTULOS_ABAS[id] || id) + " para baixo");
+      btnDescer.disabled = i === ordem.length - 1;
+      btnDescer.addEventListener("click", () => moverAba(id, 1));
+      botoes.appendChild(btnSubir);
+      botoes.appendChild(btnDescer);
+      li.appendChild(pos);
+      li.appendChild(rotulo);
+      li.appendChild(botoes);
+      lista.appendChild(li);
+    });
+  }
+  function moverAba(id, delta) {
+    const ordem = normalizarOrdemAbas(config.ordemAbas);
+    const i = ordem.indexOf(id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= ordem.length) return;
+    ordem.splice(j, 0, ordem.splice(i, 1)[0]);
+    config = { ...config, ordemAbas: ordem };
+    saveConfig(config);
+    aplicarOrdemAbas();
+    renderOrdemAbas();
+  }
+  btnReset.addEventListener("click", () => {
+    config = { ...config, ordemAbas: [...ORDEM_ABAS_PADRAO] };
+    saveConfig(config);
+    aplicarOrdemAbas();
+    renderOrdemAbas();
+  });
+  renderOrdemAbas();
 })();
 
 function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderVeiculos(); renderOrdens(); }
