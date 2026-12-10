@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Oficina Mecânica — Gestão</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">🔧</span>
+    <div>
+      <h1>Oficina Mecânica</h1>
+      <p>Gestão de veículos, ordens de serviço e orçamentos</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn btn-ghost" id="btn-exemplo" type="button">Adicionar dados de exemplo</button>
+    <button class="btn btn-ghost danger" id="btn-limpar" type="button">Limpar dados</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="painel" type="button">Painel</button>
+  <button class="tab" data-tab="ordens" type="button">Ordens de serviço</button>
+  <button class="tab" data-tab="veiculos" type="button">Veículos</button>
+  <button class="tab" data-tab="clientes" type="button">Clientes</button>
+</nav>
+
+<main>
+  <!-- PAINEL -->
+  <section id="tab-painel" class="panel active">
+    <div class="cards">
+      <div class="stat"><span class="stat-label">Veículos na oficina</span><strong id="stat-oficina">0</strong></div>
+      <div class="stat"><span class="stat-label">Aguardando peça</span><strong id="stat-peca">0</strong></div>
+      <div class="stat"><span class="stat-label">Prontos</span><strong id="stat-prontos">0</strong></div>
+      <div class="stat highlight"><span class="stat-label">Faturamento do mês</span><strong id="stat-faturamento">R$ 0,00</strong></div>
+    </div>
+    <h2>No pátio agora</h2>
+    <div id="patio-list" class="list"></div>
+  </section>
+
+  <!-- ORDENS -->
+  <section id="tab-ordens" class="panel">
+    <div class="section-head">
+      <h2>Ordens de serviço</h2>
+      <button class="btn btn-primary" id="btn-nova-os" type="button">+ Nova ordem</button>
+    </div>
+    <form id="form-os" class="card form hidden">
+      <h3>Nova ordem de serviço</h3>
+      <label>Veículo
+        <select id="os-veiculo" required></select>
+      </label>
+      <label>Problema relatado
+        <textarea id="os-problema" rows="2" required placeholder="Ex.: barulho no freio, troca de óleo..."></textarea>
+      </label>
+      <div class="row">
+        <label>Previsão de entrega
+          <input type="date" id="os-previsao">
+        </label>
+        <label>Km de entrada
+          <input type="number" id="os-km" min="0" placeholder="Ex.: 120500">
+        </label>
+      </div>
+      <label>Observações
+        <textarea id="os-obs" rows="2" placeholder="Observações internas (opcional)"></textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Abrir ordem</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-os">Cancelar</button>
+      </div>
+    </form>
+    <div id="ordens-list" class="list"></div>
+    <div id="ordem-detalhe"></div>
+  </section>
+
+  <!-- VEÍCULOS -->
+  <section id="tab-veiculos" class="panel">
+    <div class="section-head">
+      <h2>Veículos</h2>
+      <button class="btn btn-primary" id="btn-novo-veiculo" type="button">+ Novo veículo</button>
+    </div>
+    <form id="form-veiculo" class="card form hidden">
+      <h3>Cadastrar veículo</h3>
+      <div class="row">
+        <label>Placa
+          <input type="text" id="v-placa" required maxlength="8" placeholder="ABC1D23" style="text-transform:uppercase">
+        </label>
+        <label>Cliente
+          <select id="v-cliente" required></select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Marca
+          <input type="text" id="v-marca" required placeholder="Ex.: Fiat">
+        </label>
+        <label>Modelo
+          <input type="text" id="v-modelo" required placeholder="Ex.: Uno Mille">
+        </label>
+      </div>
+      <div class="row">
+        <label>Ano
+          <input type="number" id="v-ano" min="1950" max="2030" placeholder="2012">
+        </label>
+        <label>Cor
+          <input type="text" id="v-cor" placeholder="Ex.: Prata">
+        </label>
+        <label>Km atual
+          <input type="number" id="v-km" min="0" placeholder="120000">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar veículo</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-veiculo">Cancelar</button>
+      </div>
+    </form>
+    <div id="veiculos-list" class="list"></div>
+  </section>
+
+  <!-- CLIENTES -->
+  <section id="tab-clientes" class="panel">
+    <div class="section-head">
+      <h2>Clientes</h2>
+      <button class="btn btn-primary" id="btn-novo-cliente" type="button">+ Novo cliente</button>
+    </div>
+    <form id="form-cliente" class="card form hidden">
+      <h3>Cadastrar cliente</h3>
+      <div class="row">
+        <label>Nome
+          <input type="text" id="c-nome" required placeholder="Nome completo">
+        </label>
+        <label>Telefone / WhatsApp
+          <input type="tel" id="c-telefone" placeholder="(11) 99999-9999">
+        </label>
+      </div>
+      <label>E-mail (opcional)
+        <input type="email" id="c-email" placeholder="cliente@email.com">
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar cliente</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-cliente">Cancelar</button>
+      </div>
+    </form>
+    <div id="clientes-list" class="list"></div>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>Os dados ficam salvos neste navegador (localStorage). Comece vazio e cadastre seus clientes e veículos reais.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
