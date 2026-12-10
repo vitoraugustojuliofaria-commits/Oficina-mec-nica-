@@ -33,6 +33,40 @@ body {
 .brand { display: flex; gap: 12px; align-items: center; }
 .brand-mark { font-size: 32px; }
 .brand h1 { margin: 0; font-size: 22px; }
+.titulo-oficina { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn-editar-nome {
+  background: transparent;
+  border: 1px solid #6b6b70;
+  color: #fff;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-editar-nome:hover { border-color: var(--laranja); color: var(--laranja); }
+.dialog-nome {
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 20px;
+  max-width: 420px;
+  width: calc(100% - 40px);
+  font-family: inherit;
+}
+.dialog-nome::backdrop { background: rgba(0, 0, 0, 0.5); }
+.dialog-nome h3 { margin: 0 0 12px; }
+.dialog-nome label { display: block; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.dialog-nome input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+}
 .brand p { margin: 2px 0 0; color: #c9c9cf; font-size: 13px; }
 .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .tabs {

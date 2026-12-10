@@ -19,6 +19,33 @@ function load() {
   return { clientes: [], veiculos: [], ordens: [], seq: 1 };
 }
 function save(data) { localStorage.setItem(KEY, JSON.stringify(data)); }
+
+// ---------- Nome da oficina (por usuário/navegador) ----------
+// Chave separada dos dados: "Limpar dados" não apaga o nome da oficina.
+// O manifesto PWA continua "Oficina Mecânica" — só o nome na interface muda.
+const CONFIG_KEY = "oficina-mecanica-config";
+const NOME_PADRAO = "Oficina Mecânica";
+function loadConfig() {
+  try {
+    const raw = localStorage.getItem(CONFIG_KEY);
+    if (raw) {
+      const c = JSON.parse(raw);
+      if (c && typeof c.nomeOficina === "string" && c.nomeOficina.trim()) {
+        return { nomeOficina: c.nomeOficina.trim().slice(0, 60) };
+      }
+    }
+  } catch (e) { /* config corrompida: volta ao padrão */ }
+  return { nomeOficina: NOME_PADRAO };
+}
+function saveConfig(cfg) { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); }
+let config = loadConfig();
+function aplicarNomeOficina() {
+  const nome = (config.nomeOficina || NOME_PADRAO).trim() || NOME_PADRAO;
+  const h1 = document.getElementById("nome-oficina");
+  if (h1) h1.textContent = nome;
+  document.title = nome + " — Gestão";
+}
+aplicarNomeOficina();
 let db = load();
 let ordemAberta = null;
 
@@ -264,11 +291,37 @@ $("#btn-exemplo").addEventListener("click", () => {
   save(db); renderAll();
 });
 $("#btn-limpar").addEventListener("click", () => {
-  if (!confirm("Apagar TODOS os dados do app neste navegador?")) return;
+  if (!confirm("Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
   db = { clientes: [], veiculos: [], ordens: [], seq: 1 };
   ordemAberta = null;
   save(db); renderAll();
 });
+
+// ---------- Editar nome da oficina ----------
+(function () {
+  const btnEditar = document.getElementById("btn-editar-nome");
+  const dialog = document.getElementById("dialog-nome");
+  const inputNome = document.getElementById("input-nome-oficina");
+  if (!btnEditar || !dialog || !inputNome) return;
+  btnEditar.addEventListener("click", () => {
+    inputNome.value = config.nomeOficina;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    inputNome.focus();
+    inputNome.select();
+  });
+  document.getElementById("btn-cancelar-nome").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+  document.getElementById("form-nome").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const novo = inputNome.value.trim();
+    if (!novo) { alert("Digite um nome para a oficina."); inputNome.focus(); return; }
+    config = { nomeOficina: novo.slice(0, 60) };
+    saveConfig(config);
+    aplicarNomeOficina();
+    dialog.close();
+  });
+})();
 
 function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderVeiculos(); renderOrdens(); }
 renderAll();

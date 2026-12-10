@@ -19,7 +19,10 @@
   <div class="brand">
     <span class="brand-mark">🔧</span>
     <div>
-      <h1>Oficina Mecânica</h1>
+      <div class="titulo-oficina">
+        <h1 id="nome-oficina">Oficina Mecânica</h1>
+        <button class="btn-editar-nome" id="btn-editar-nome" type="button" title="Editar nome da oficina" aria-label="Editar nome da oficina">✏️ Editar nome</button>
+      </div>
       <p>Gestão de veículos, ordens de serviço e orçamentos</p>
     </div>
   </div>
@@ -159,6 +162,19 @@
 </footer>
 
 <script src="app.js"></script>
+<dialog id="dialog-nome" class="dialog-nome">
+  <form id="form-nome">
+    <h3>Nome da oficina</h3>
+    <label>Nome que aparece no topo do app
+      <input id="input-nome-oficina" maxlength="60" required placeholder="Ex.: Oficina do Vitor">
+    </label>
+    <p class="muted">Esse nome fica salvo só neste navegador. O nome do app instalado (PWA) continua “Oficina Mecânica”.</p>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">Salvar</button>
+      <button class="btn btn-ghost" id="btn-cancelar-nome" type="button">Cancelar</button>
+    </div>
+  </form>
+</dialog>
 <script>
   // Registra o service worker para uso offline e instalação como app (PWA).
   if ("serviceWorker" in navigator) {
