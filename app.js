@@ -25,27 +25,68 @@ function save(data) { localStorage.setItem(KEY, JSON.stringify(data)); }
 // O manifesto PWA continua "Oficina Mecânica" — só o nome na interface muda.
 const CONFIG_KEY = "oficina-mecanica-config";
 const NOME_PADRAO = "Oficina Mecânica";
+const CORES_PADRAO = { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" };
+const PRESETS_CORES = {
+  original: { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" },
+  azul: { principal: "#2563eb", grafite: "#1e293b", fundo: "#eef2f7" },
+  verde: { principal: "#15803d", grafite: "#1f2937", fundo: "#eef7f0" },
+  vinho: { principal: "#9f1239", grafite: "#2a2a2e", fundo: "#faf1f2" }
+};
+function corValida(v) { return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v.trim()); }
+function normalizarCores(cores) {
+  const c = (cores && typeof cores === "object") ? cores : {};
+  return {
+    principal: corValida(c.principal) ? c.principal.toLowerCase() : CORES_PADRAO.principal,
+    grafite: corValida(c.grafite) ? c.grafite.toLowerCase() : CORES_PADRAO.grafite,
+    fundo: corValida(c.fundo) ? c.fundo.toLowerCase() : CORES_PADRAO.fundo
+  };
+}
 function loadConfig() {
+  let base = { nomeOficina: NOME_PADRAO, cores: { ...CORES_PADRAO } };
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (raw) {
       const c = JSON.parse(raw);
-      if (c && typeof c.nomeOficina === "string" && c.nomeOficina.trim()) {
-        return { nomeOficina: c.nomeOficina.trim().slice(0, 60) };
+      if (c && typeof c === "object") {
+        if (typeof c.nomeOficina === "string" && c.nomeOficina.trim()) {
+          base.nomeOficina = c.nomeOficina.trim().slice(0, 60);
+        }
+        base.cores = normalizarCores(c.cores);
       }
     }
   } catch (e) { /* config corrompida: volta ao padrão */ }
-  return { nomeOficina: NOME_PADRAO };
+  return base;
 }
 function saveConfig(cfg) { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); }
 let config = loadConfig();
+// Mistura uma cor hex com branco (amt > 0) ou preto (amt < 0); amt entre -1 e 1.
+function misturarCor(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const t = amt < 0 ? 0 : 255, p = Math.abs(amt);
+  const canal = (c) => Math.round((t - c) * p + c).toString(16).padStart(2, "0");
+  return "#" + canal(r) + canal(g) + canal(b);
+}
+function aplicarCores() {
+  const cores = config.cores || CORES_PADRAO;
+  const root = document.documentElement.style;
+  root.setProperty("--laranja", cores.principal);
+  root.setProperty("--laranja-escuro", misturarCor(cores.principal, -0.14));
+  root.setProperty("--grafite", cores.grafite);
+  root.setProperty("--grafite-2", misturarCor(cores.grafite, 0.12));
+  root.setProperty("--grafite-3", misturarCor(cores.grafite, 0.26));
+  root.setProperty("--fundo", cores.fundo);
+  const meta = document.getElementById("meta-theme-color");
+  if (meta) meta.setAttribute("content", cores.grafite);
+}
 function aplicarNomeOficina() {
   const nome = (config.nomeOficina || NOME_PADRAO).trim() || NOME_PADRAO;
   const h1 = document.getElementById("nome-oficina");
   if (h1) h1.textContent = nome;
   document.title = nome + " — Gestão";
 }
-aplicarNomeOficina();
+function aplicarConfig() { aplicarNomeOficina(); aplicarCores(); }
+aplicarConfig();
 let db = load();
 let ordemAberta = null;
 
@@ -316,11 +357,66 @@ $("#btn-limpar").addEventListener("click", () => {
     e.preventDefault();
     const novo = inputNome.value.trim();
     if (!novo) { alert("Digite um nome para a oficina."); inputNome.focus(); return; }
-    config = { nomeOficina: novo.slice(0, 60) };
+    config = { ...config, nomeOficina: novo.slice(0, 60) };
     saveConfig(config);
     aplicarNomeOficina();
     dialog.close();
   });
+})();
+
+// ---------- Configurações: cores do app ----------
+(function () {
+  const inputs = {
+    principal: document.getElementById("cor-principal"),
+    grafite: document.getElementById("cor-grafite"),
+    fundo: document.getElementById("cor-fundo")
+  };
+  const hexSpans = {
+    principal: document.getElementById("hex-principal"),
+    grafite: document.getElementById("hex-grafite"),
+    fundo: document.getElementById("hex-fundo")
+  };
+  if (!inputs.principal || !inputs.grafite || !inputs.fundo) return;
+  function sincronizarControles() {
+    const cores = config.cores || CORES_PADRAO;
+    Object.keys(inputs).forEach((chave) => {
+      inputs[chave].value = cores[chave];
+      if (hexSpans[chave]) hexSpans[chave].textContent = cores[chave];
+    });
+    const ativo = Object.keys(PRESETS_CORES).find((nome) =>
+      Object.keys(CORES_PADRAO).every((chave) => PRESETS_CORES[nome][chave] === cores[chave]));
+    document.querySelectorAll("#presets-cores .preset-btn").forEach((b) =>
+      b.classList.toggle("active", b.dataset.preset === ativo));
+  }
+  function salvarEAplicar() {
+    config = { ...config, cores: { ...config.cores } };
+    saveConfig(config);
+    aplicarCores();
+    sincronizarControles();
+  }
+  Object.keys(inputs).forEach((chave) => {
+    inputs[chave].addEventListener("input", (e) => {
+      config.cores[chave] = e.target.value.toLowerCase();
+      salvarEAplicar();
+    });
+  });
+  document.querySelectorAll("#presets-cores .preset-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      const preset = PRESETS_CORES[b.dataset.preset];
+      if (!preset) return;
+      config = { ...config, cores: { ...preset } };
+      saveConfig(config);
+      aplicarCores();
+      sincronizarControles();
+    });
+  });
+  document.getElementById("btn-reset-cores").addEventListener("click", () => {
+    config = { ...config, cores: { ...CORES_PADRAO } };
+    saveConfig(config);
+    aplicarCores();
+    sincronizarControles();
+  });
+  sincronizarControles();
 })();
 
 function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderVeiculos(); renderOrdens(); }
