@@ -41,6 +41,7 @@
   <button class="tab" data-tab="ordens" type="button">Ordens de serviço</button>
   <button class="tab" data-tab="veiculos" type="button">Veículos</button>
   <button class="tab" data-tab="clientes" type="button">Clientes</button>
+  <button class="tab" data-tab="fornecedores" type="button">Fornecedores</button>
   <button class="tab" data-tab="configuracoes" type="button">Configurações</button>
 </nav>
 
@@ -186,6 +187,49 @@
       </div>
     </form>
     <div id="clientes-list" class="list"></div>
+  </section>
+
+  <!-- FORNECEDORES -->
+  <section id="tab-fornecedores" class="panel">
+    <div class="section-head">
+      <h2>Fornecedores</h2>
+      <button class="btn btn-primary" id="btn-novo-fornecedor" type="button">+ Novo fornecedor</button>
+    </div>
+    <form id="form-fornecedor" class="card form hidden">
+      <h3>Cadastrar fornecedor</h3>
+      <div class="row">
+        <label>Nome
+          <input type="text" id="f-nome" required placeholder="Nome do fornecedor">
+        </label>
+        <label>CNPJ (opcional)
+          <input type="text" id="f-cnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00">
+        </label>
+      </div>
+      <div class="row">
+        <label>Contato / telefone
+          <input type="tel" id="f-telefone" placeholder="(11) 99999-9999">
+        </label>
+        <label>E-mail (opcional)
+          <input type="email" id="f-email" placeholder="fornecedor@email.com">
+        </label>
+      </div>
+      <label>Local / endereço
+        <input type="text" id="f-endereco" placeholder="Endereço, bairro, cidade">
+      </label>
+      <label>Observações (opcional)
+        <textarea id="f-obs" rows="2" placeholder="Ex.: troca em caso de defeito, garantia de 90 dias..."></textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar fornecedor</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-fornecedor">Cancelar</button>
+      </div>
+    </form>
+    <div class="card">
+      <label>Buscar fornecedor
+        <input type="search" id="busca-fornecedor" placeholder="Digite o nome do fornecedor...">
+      </label>
+    </div>
+    <div id="fornecedores-list" class="list"></div>
   </section>
 
   <!-- CONFIGURAÇÕES -->

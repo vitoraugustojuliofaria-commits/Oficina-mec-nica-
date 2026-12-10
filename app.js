@@ -13,9 +13,19 @@ const STATUS = {
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (d && typeof d === "object") {
+        if (!Array.isArray(d.clientes)) d.clientes = [];
+        if (!Array.isArray(d.veiculos)) d.veiculos = [];
+        if (!Array.isArray(d.ordens)) d.ordens = [];
+        if (!Array.isArray(d.fornecedores)) d.fornecedores = [];
+        if (!(Number(d.seq) > 0)) d.seq = 1;
+        return d;
+      }
+    }
   } catch (e) { /* dados corrompidos: recomeça vazio */ }
-  return { clientes: [], veiculos: [], ordens: [], seq: 1 };
+  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], seq: 1 };
 }
 function save(data) {
   try {
@@ -147,7 +157,8 @@ function dadosOrcamento(o) {
       tipo: it.tipo === "peca" ? "Peça" : "Serviço",
       descricao: it.descricao || "",
       qtd: Number(it.qtd) || 0,
-      preco: Number(it.preco) || 0
+      preco: Number(it.preco) || 0,
+      fornecedor: fornecedorNome(it.fornecedorId)
     })),
     totais: totais(o),
     combustivel: cl.combustivel || "",
@@ -244,9 +255,15 @@ function gerarPdfOrcamento(o) {
   }
   d.itens.forEach((it) => {
     const linhas = doc.splitTextToSize(`${it.descricao} (${it.tipo})`, colQtd - colDesc - 4);
-    const altura = Math.max(7, linhas.length * 5.5 + 1.5);
+    const altura = Math.max(7, linhas.length * 5.5 + 1.5) + (it.fornecedor ? 5 : 0);
     precisaNovaPagina(altura);
     linhas.forEach((linha, i) => doc.text(linha, colDesc + 2, y + i * 5.5));
+    if (it.fornecedor) {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+      doc.setTextColor(...CINZA_TEXTO);
+      doc.text(`Fornecedor: ${it.fornecedor}`, colDesc + 2, y + linhas.length * 5.5);
+      doc.setFontSize(10); doc.setTextColor(...GRAFITE);
+    }
     doc.text(String(it.qtd), colQtd, y);
     doc.text(brl(it.preco), colPreco, y);
     doc.text(brl(it.qtd * it.preco), colSub, y);
@@ -337,7 +354,7 @@ function gerarHtmlOrcamento(o) {
     ${linha("Problema relatado:", d.problema)}
     <h3>Itens do orçamento</h3>
     ${d.itens.length ? `<table><thead><tr><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th></tr></thead><tbody>
-      ${d.itens.map((it) => `<tr><td>${esc(it.descricao)} (${esc(it.tipo)})</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td></tr>`).join("")}
+      ${d.itens.map((it) => `<tr><td>${esc(it.descricao)} (${esc(it.tipo)})${it.fornecedor ? `<br><small>Fornecedor: ${esc(it.fornecedor)}</small>` : ""}</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td></tr>`).join("")}
     </tbody></table>` : "<p>Nenhum item no orçamento.</p>"}
     <p>Subtotal: <strong>${brl(t.subtotal)}</strong></p>
     <p>${t.descontoTipo === "porcentagem" ? `Desconto (${t.descontoValor}%)` : "Desconto"}: <strong>− ${brl(t.desconto)}</strong></p>
@@ -401,12 +418,13 @@ async function compartilharPdfOrcamento(o, botao) {
 const CONFIG_KEY = "oficina-mecanica-config";
 const NOME_PADRAO = "Oficina Mecânica";
 const CORES_PADRAO = { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" };
-const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "configuracoes"];
+const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "fornecedores", "configuracoes"];
 const ROTULOS_ABAS = {
   painel: "Painel",
   ordens: "Ordens de serviço",
   veiculos: "Veículos",
   clientes: "Clientes",
+  fornecedores: "Fornecedores",
   configuracoes: "Configurações"
 };
 const PRESETS_CORES = {
@@ -428,8 +446,14 @@ function normalizarOrdemAbas(ordem) {
   const lista = Array.isArray(ordem) ? ordem : [];
   const valida = lista.filter((id) => ORDEM_ABAS_PADRAO.includes(id));
   const semRepetir = [...new Set(valida)];
-  // Aba nova (ou que faltava na lista salva) volta no fim, na ordem padrão.
-  ORDEM_ABAS_PADRAO.forEach((id) => { if (!semRepetir.includes(id)) semRepetir.push(id); });
+  // Aba nova (ou que faltava na lista salva) volta no lugar dela na
+  // ordem padrão — antes de Configurações, nunca depois dela.
+  ORDEM_ABAS_PADRAO.forEach((id) => {
+    if (semRepetir.includes(id)) return;
+    const posConfig = semRepetir.indexOf("configuracoes");
+    if (id !== "configuracoes" && posConfig >= 0) semRepetir.splice(posConfig, 0, id);
+    else semRepetir.push(id);
+  });
   return semRepetir;
 }
 function loadConfig() {
@@ -497,6 +521,11 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function clienteNome(id) { const c = db.clientes.find((x) => x.id === id); return c ? c.nome : "—"; }
+function fornecedorNome(id) {
+  if (!id) return "";
+  const f = (db.fornecedores || []).find((x) => x.id === id);
+  return f ? f.nome : "";
+}
 function veiculoDe(id) { return db.veiculos.find((x) => x.id === id); }
 function veiculoLabel(v) {
   if (!v) return "—";
@@ -574,6 +603,68 @@ function renderClientes() {
     db.ordens = db.ordens.filter((o) => !vids.includes(o.veiculoId));
     save(db); renderAll();
   }));
+}
+
+// ---------- Fornecedores ----------
+let buscaFornecedor = "";
+let fornecedorEditando = null;
+function renderFornecedores() {
+  const lista = $("#fornecedores-list");
+  const fornecedores = (db.fornecedores || []).filter((f) =>
+    !buscaFornecedor || (f.nome || "").toLowerCase().includes(buscaFornecedor.toLowerCase()));
+  if (!(db.fornecedores || []).length) {
+    lista.innerHTML = '<div class="empty">Nenhum fornecedor cadastrado ainda. Cadastre quem vende suas peças — se uma peça der defeito, você já sabe onde trocar.</div>';
+    return;
+  }
+  if (!fornecedores.length) {
+    lista.innerHTML = '<div class="empty">Nenhum fornecedor com esse nome.</div>';
+    return;
+  }
+  lista.innerHTML = fornecedores.map((f) => {
+    const emUso = db.ordens.some((o) => (o.itens || []).some((it) => it.fornecedorId === f.id));
+    return `<div class="card"><div class="item-head"><strong>${esc(f.nome)}</strong><span>${esc(f.telefone || "")}</span></div>
+      <p class="muted">${f.cnpj ? "CNPJ: " + esc(f.cnpj) + " · " : ""}${esc(f.email || "")}</p>
+      <p class="muted">${esc(f.endereco || "")}</p>
+      ${f.obs ? `<p>${esc(f.obs)}</p>` : ""}
+      ${emUso ? '<p class="muted">Usado em orçamentos.</p>' : ""}
+      <div class="form-actions">
+        <button class="btn btn-ghost btn-small" data-editar-fornecedor="${f.id}" type="button">Editar</button>
+        <button class="btn btn-ghost btn-small" data-excluir-fornecedor="${f.id}" type="button">Excluir</button>
+      </div></div>`;
+  }).join("");
+  lista.querySelectorAll("[data-editar-fornecedor]").forEach((b) => b.addEventListener("click", () => {
+    const f = (db.fornecedores || []).find((x) => x.id === b.dataset.editarFornecedor);
+    if (!f) return;
+    fornecedorEditando = f.id;
+    $("#f-nome").value = f.nome || "";
+    $("#f-cnpj").value = f.cnpj || "";
+    $("#f-telefone").value = f.telefone || "";
+    $("#f-email").value = f.email || "";
+    $("#f-endereco").value = f.endereco || "";
+    $("#f-obs").value = f.obs || "";
+    toggleForm("#form-fornecedor", true);
+    $("#f-nome").focus();
+  }));
+  lista.querySelectorAll("[data-excluir-fornecedor]").forEach((b) => b.addEventListener("click", () => {
+    if (!confirm("Excluir este fornecedor? As peças que usavam ele ficam sem fornecedor.")) return;
+    const id = b.dataset.excluirFornecedor;
+    db.fornecedores = (db.fornecedores || []).filter((f) => f.id !== id);
+    db.ordens.forEach((o) => (o.itens || []).forEach((it) => { if (it.fornecedorId === id) it.fornecedorId = ""; }));
+    save(db); renderAll();
+  }));
+}
+// Máscara simples de CNPJ: 00.000.000/0000-00 (opcional — vazio é válido).
+function formatarCnpj(valor) {
+  const d = String(valor || "").replace(/\D/g, "").slice(0, 14);
+  return d
+    .replace(/^(\d{2})(\d)/, "$1.$2")
+    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2")
+    .replace(/(\d{4})(\d)/, "$1-$2");
+}
+function cnpjValido(valor) {
+  const d = String(valor || "").replace(/\D/g, "");
+  return d === "" || d.length === 14;
 }
 
 // ---------- Veículos ----------
@@ -672,7 +763,7 @@ function renderDetalhe() {
     </div>
     <h4>Itens do orçamento</h4>
     ${o.itens.length ? `<table><thead><tr><th>Tipo</th><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th><th></th></tr></thead><tbody>
-      ${o.itens.map((it) => `<tr><td>${it.tipo === "peca" ? "Peça" : "Serviço"}</td><td>${esc(it.descricao)}</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td><td><button class="btn btn-ghost btn-small" data-remover-item="${it.id}" type="button">Remover</button></td></tr>`).join("")}
+      ${o.itens.map((it) => `<tr><td>${it.tipo === "peca" ? "Peça" : "Serviço"}</td><td>${esc(it.descricao)}${fornecedorNome(it.fornecedorId) ? `<br><small class="muted">Fornecedor: ${esc(fornecedorNome(it.fornecedorId))}</small>` : ""}</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td><td><button class="btn btn-ghost btn-small" data-remover-item="${it.id}" type="button">Remover</button></td></tr>`).join("")}
     </tbody></table>` : '<p class="muted">Nenhum item ainda. Adicione peças e serviços abaixo.</p>'}
     <form id="form-item" class="form" style="margin-top:12px">
       <div class="row">
@@ -680,6 +771,7 @@ function renderDetalhe() {
         <label>Descrição <input id="it-desc" required placeholder="Ex.: Pastilha de freio"></label>
         <label>Qtd. <input id="it-qtd" type="number" min="1" step="1" value="1" required></label>
         <label>Preço unitário (R$) <input id="it-preco" type="number" min="0" step="0.01" required placeholder="150.00"></label>
+        <label>Fornecedor (opcional) <select id="it-fornecedor"><option value="">Sem fornecedor</option>${(db.fornecedores || []).map((f) => `<option value="${f.id}">${esc(f.nome)}</option>`).join("")}</select></label>
       </div>
       <button class="btn btn-primary" type="submit">Adicionar item</button>
     </form>
@@ -746,7 +838,7 @@ function renderDetalhe() {
   }));
   $("#form-item").addEventListener("submit", (e) => {
     e.preventDefault();
-    o.itens.push({ id: uid(), tipo: $("#it-tipo").value, descricao: $("#it-desc").value.trim(), qtd: Number($("#it-qtd").value), preco: Number($("#it-preco").value) });
+    o.itens.push({ id: uid(), tipo: $("#it-tipo").value, descricao: $("#it-desc").value.trim(), qtd: Number($("#it-qtd").value), preco: Number($("#it-preco").value), fornecedorId: $("#it-fornecedor").value || "" });
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   });
   el.querySelectorAll("[data-remover-item]").forEach((b) => b.addEventListener("click", () => {
@@ -788,6 +880,10 @@ function renderDetalhe() {
 function toggleForm(id, show) { $(id).classList.toggle("hidden", !show); }
 $("#btn-novo-cliente").addEventListener("click", () => toggleForm("#form-cliente", true));
 $("#btn-cancelar-cliente").addEventListener("click", () => toggleForm("#form-cliente", false));
+$("#btn-novo-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", true); });
+$("#btn-cancelar-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", false); });
+$("#f-cnpj").addEventListener("input", (e) => { e.target.value = formatarCnpj(e.target.value); });
+$("#busca-fornecedor").addEventListener("input", (e) => { buscaFornecedor = e.target.value.trim(); renderFornecedores(); });
 $("#btn-novo-veiculo").addEventListener("click", () => {
   if (!db.clientes.length) { alert("Cadastre um cliente primeiro."); irPara("clientes"); return; }
   toggleForm("#form-veiculo", true);
@@ -803,6 +899,20 @@ $("#form-cliente").addEventListener("submit", (e) => {
   e.preventDefault();
   db.clientes.push({ id: uid(), nome: $("#c-nome").value.trim(), telefone: $("#c-telefone").value.trim(), email: $("#c-email").value.trim() });
   save(db); e.target.reset(); toggleForm("#form-cliente", false); renderAll();
+});
+$("#form-fornecedor").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!cnpjValido($("#f-cnpj").value)) { alert("CNPJ incompleto — digite os 14 dígitos ou deixe em branco."); $("#f-cnpj").focus(); return; }
+  const dados = { nome: $("#f-nome").value.trim(), cnpj: $("#f-cnpj").value.trim(), telefone: $("#f-telefone").value.trim(), email: $("#f-email").value.trim(), endereco: $("#f-endereco").value.trim(), obs: $("#f-obs").value.trim() };
+  if (fornecedorEditando) {
+    const f = (db.fornecedores || []).find((x) => x.id === fornecedorEditando);
+    if (f) Object.assign(f, dados);
+    fornecedorEditando = null;
+  } else {
+    if (!Array.isArray(db.fornecedores)) db.fornecedores = [];
+    db.fornecedores.push({ id: uid(), ...dados });
+  }
+  save(db); e.target.reset(); toggleForm("#form-fornecedor", false); renderAll();
 });
 $("#form-veiculo").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -821,7 +931,7 @@ $("#btn-limpar").addEventListener("click", () => {
   if (!confirm(naNuvem
     ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
     : "Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
-  db = { clientes: [], veiculos: [], ordens: [], seq: 1 };
+  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], seq: 1 };
   ordemAberta = null;
   save(db); renderAll();
   // Garante que a nuvem também fique vazia (o save() já agenda o envio).
@@ -972,5 +1082,5 @@ $("#btn-limpar").addEventListener("click", () => {
   renderOrdemAbas();
 })();
 
-function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderVeiculos(); renderOrdens(); }
+function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); }
 renderAll();
