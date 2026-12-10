@@ -106,3 +106,39 @@ autoriza os domínios `*.firebaseapp.com` e `localhost` por padrão.
 O plano gratuito do Firebase (Spark) é suficiente para começar: inclui
 login, 1 GiB de dados no Firestore, 50 mil leituras e 20 mil escritas
 por dia. Só seria preciso pagar se o uso crescer muito além disso.
+
+## Assinaturas — planos Gratuito e Premium
+
+Conta nova tem **14 dias de teste** com acesso completo, contados da
+criação da conta. Depois do teste, sem assinatura a conta fica **só
+para ver os dados** (não cria ordem, cliente, veículo nem fornecedor e
+não muda nada) — nada é apagado. O selo do plano aparece no topo do app
+e em **Configurações > Plano e assinatura**.
+
+### Publicar as regras novas (obrigatório — faça isto primeiro)
+
+O arquivo `firestore.rules` no GitHub **não vale sozinho**: as regras só
+valem depois de publicadas no Firebase Console. Sem isso, o painel de
+assinaturas dá erro de permissão.
+
+1. Abra https://console.firebase.google.com e entre no projeto.
+2. Vá em **Firestore Database > Regras** (aba “Regras”).
+3. Apague o conteúdo e cole o arquivo `firestore.rules` do repositório
+   (ele já inclui as regras das assinaturas).
+4. Clique em **Publicar** e aguarde confirmar.
+
+### Liberar uma assinatura (só o administrador)
+
+Só a conta `vitoraugustojuliofaria@gmail.com` vê o painel — e ela é
+sempre Premium, sem prazo.
+
+1. Entre no app com a conta do administrador.
+2. Vá em **Configurações > Assinaturas**.
+3. Digite o **e-mail da conta** (o mesmo e-mail do login dela).
+4. Escolha o **prazo**: 30 dias, 90 dias, 1 ano ou Sem prazo (vitalício).
+5. Toque em **Liberar assinatura**. A conta aparece na lista abaixo
+   como **Ativa** (ou **Expirada**, quando o prazo passar).
+6. Para revogar, toque em **Remover** ao lado da conta — ela volta ao
+   teste (ou ao somente leitura, se o teste já passou).
+
+Sem login (modo local), não há bloqueio de plano.

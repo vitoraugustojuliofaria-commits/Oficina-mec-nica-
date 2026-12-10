@@ -294,6 +294,43 @@ body.precisa-login .footer { display: none; }
   .print-doc .print-assinatura { margin-top: 48px; }
 }
 
+/* ---------- Plano e assinaturas ---------- */
+.plano-badge {
+  align-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--grafite-3);
+  border: 1px solid #6b6b70;
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+.plano-badge.premium { background: var(--verde); border-color: var(--verde); }
+.plano-badge.somente-leitura { background: var(--vermelho); border-color: var(--vermelho); }
+.aviso-plano {
+  background: #fee2e2;
+  color: var(--vermelho);
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-weight: 700;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.config-plano, .config-assinaturas { display: grid; gap: 12px; }
+.assinatura-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--branco);
+}
+.assinatura-linha > div { flex: 1; min-width: 180px; }
+
 /* ---------- Configurações: ordem das abas ---------- */
 .config-abas { display: grid; gap: 12px; }
 .ordem-abas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

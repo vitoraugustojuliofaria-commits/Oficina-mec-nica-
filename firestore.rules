@@ -3,10 +3,32 @@ rules_version = '2';
 // Regras do Firestore do app Oficina Mecânica.
 // Cada usuário só lê e escreve os próprios dados, em users/{uid}/**.
 // Ninguém logado vê os dados de outra pessoa, e ninguém sem login lê nada.
+//
+// Assinaturas (coleção "assinaturas", um documento por e-mail, id = e-mail
+// em minúsculas, campos: email, plano, expiraEm, liberadoPor, criadoEm):
+// - cada usuário logado lê o documento da PRÓPRIA conta (para saber o plano);
+// - só o administrador (e-mail abaixo) lê a lista, escreve e apaga
+//   assinaturas — é ele quem libera a assinatura de cada conta.
+// ATENÇÃO: este arquivo só vale depois de publicado no Firebase Console
+// (Firestore Database > Regras > Publicar). Subir no GitHub não aplica nada.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{userId}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /assinaturas/{email} {
+      // Ler a própria assinatura (id do documento = e-mail em minúsculas).
+      allow read: if request.auth != null && request.auth.token.email != null
+        && request.auth.token.email.lower() == email;
+      // Liberar / revogar: só o administrador.
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == 'vitoraugustojuliofaria@gmail.com';
+    }
+    // Listar todas as assinaturas (painel do administrador): só o admin.
+    match /assinaturas/{document=**} {
+      allow read: if request.auth != null
+        && request.auth.token.email == 'vitoraugustojuliofaria@gmail.com';
     }
   }
 }

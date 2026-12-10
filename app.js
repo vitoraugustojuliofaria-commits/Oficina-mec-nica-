@@ -520,6 +520,131 @@ const brl = (v) => (v || 0).toLocaleString("pt-BR", { style: "currency", currenc
 const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// ---------- Planos e assinaturas ----------
+// O plano vem do firebase-sync.js (window.OficinaAssinatura.estado). Sem
+// login, vale o último plano conhecido em cache; sem nada disso, é o
+// modo local, sem bloqueio. "somenteLeitura" = teste de 14 dias acabou
+// e não há assinatura: dá para ver tudo, mas não criar nem mudar nada.
+const PLANO_CACHE_KEY_APP = "oficina-mecanica-plano";
+const MSG_TESTE_ACABOU_APP = "Seu período de teste acabou. Fale com a oficina para liberar sua assinatura.";
+function obterPlano() {
+  try {
+    const ao = window.OficinaAssinatura;
+    if (ao && ao.estado && ao.estado.carregado) return ao.estado;
+  } catch (e) { /* sem firebase-sync */ }
+  try {
+    const raw = localStorage.getItem(PLANO_CACHE_KEY_APP);
+    if (raw) {
+      const c = JSON.parse(raw);
+      if (c && typeof c === "object" && (c.plano === "premium" || c.plano === "gratuito")) return c;
+    }
+  } catch (e) { /* sem cache */ }
+  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null };
+}
+function formatarDataCurta(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+function textoPlano(p) {
+  if (p.plano === "premium") {
+    return p.expiraEm ? "Plano: Premium até " + formatarDataCurta(p.expiraEm) : "Plano: Premium (vitalício)";
+  }
+  if (p.plano === "gratuito") {
+    if (p.somenteLeitura) {
+      return p.expiraEm
+        ? "Plano: Gratuito — assinatura vencida em " + formatarDataCurta(p.expiraEm) + " (somente leitura)"
+        : "Plano: Gratuito — teste encerrado (somente leitura)";
+    }
+    return p.testeAte ? "Plano: Gratuito — teste até " + formatarDataCurta(p.testeAte) : "Plano: Gratuito — em teste";
+  }
+  return "";
+}
+// true = bloqueado (e mostra o aviso). Usado em tudo que cria ou muda dados.
+function planoBloqueiaEdicao() {
+  if (!obterPlano().somenteLeitura) return false;
+  alert(MSG_TESTE_ACABOU_APP);
+  return true;
+}
+function atualizarPlanoNaTela() {
+  const p = obterPlano();
+  const badge = document.getElementById("plano-badge");
+  if (badge) {
+    const texto = textoPlano(p);
+    badge.textContent = texto;
+    badge.classList.toggle("hidden", !texto);
+    badge.classList.toggle("premium", p.plano === "premium");
+    badge.classList.toggle("somente-leitura", !!p.somenteLeitura);
+  }
+  const status = document.getElementById("plano-status");
+  if (status) {
+    status.textContent = p.plano === "local"
+      ? "Você está no modo local (sem login): sem bloqueio de plano. Entre com uma conta para usar a assinatura na nuvem."
+      : textoPlano(p) + (p.somenteLeitura ? " — " + MSG_TESTE_ACABOU_APP : "");
+  }
+  const aviso = document.getElementById("aviso-plano");
+  if (aviso) {
+    aviso.textContent = p.somenteLeitura ? MSG_TESTE_ACABOU_APP : "";
+    aviso.classList.toggle("hidden", !p.somenteLeitura);
+  }
+  const cardAdmin = document.getElementById("card-assinaturas");
+  if (cardAdmin) {
+    cardAdmin.classList.toggle("hidden", !p.isAdmin);
+    if (p.isAdmin) renderListaAssinaturas();
+  }
+}
+window.addEventListener("plano-atualizado", atualizarPlanoNaTela);
+// Lista de assinaturas liberadas (só o administrador vê). Revogar apaga
+// o documento: a conta volta ao teste (ou ao somente leitura).
+async function renderListaAssinaturas() {
+  const lista = document.getElementById("assinaturas-lista");
+  if (!lista) return;
+  const ao = window.OficinaAssinatura;
+  if (!ao || !ao.listar) { lista.innerHTML = '<p class="muted">Login na nuvem não configurado.</p>'; return; }
+  lista.innerHTML = '<p class="muted">Carregando assinaturas…</p>';
+  try {
+    const itens = await ao.listar();
+    if (!itens.length) { lista.innerHTML = '<p class="muted">Nenhuma assinatura liberada ainda.</p>'; return; }
+    const agora = new Date();
+    lista.innerHTML = itens.map((a) => {
+      const ativa = !a.expiraEm || new Date(a.expiraEm) > agora;
+      return `<div class="assinatura-linha"><div><strong>${esc(a.email)}</strong><br><span class="muted">${a.expiraEm ? "até " + formatarDataCurta(a.expiraEm) : "Sem prazo (vitalício)"}${a.liberadoPor ? " · liberado por " + esc(a.liberadoPor) : ""}</span></div>
+      <span class="badge ${ativa ? "pronto" : "cancelado"}">${ativa ? "Ativa" : "Expirada"}</span>
+      <button class="btn btn-ghost btn-small" data-revogar-assinatura="${esc(a.email)}" type="button">Remover</button></div>`;
+    }).join("");
+    lista.querySelectorAll("[data-revogar-assinatura]").forEach((b) => b.addEventListener("click", async () => {
+      const email = b.dataset.revogarAssinatura;
+      if (!confirm("Remover a assinatura de " + email + "? A conta volta ao teste (ou ao somente leitura, se o teste já passou).")) return;
+      try { await window.OficinaAssinatura.revogar(email); renderListaAssinaturas(); }
+      catch (e) { alert("Não foi possível remover: " + (e && e.message ? e.message : "tente de novo.")); }
+    }));
+  } catch (e) {
+    lista.innerHTML = '<p class="muted">Não foi possível carregar as assinaturas. Se for erro de permissão, publique as regras novas no Firebase Console (Firestore Database &gt; Regras &gt; Publicar).</p>';
+  }
+}
+(function () {
+  const form = document.getElementById("form-assinatura");
+  if (!form) return;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("assinaturas-msg");
+    const email = document.getElementById("assinatura-email").value.trim();
+    const prazo = document.getElementById("assinatura-prazo").value;
+    const dias = prazo === "vitalicio" ? null : Number(prazo);
+    if (msg) msg.textContent = "Liberando…";
+    try {
+      const r = await window.OficinaAssinatura.liberar(email, dias);
+      if (msg) msg.textContent = "Assinatura liberada para " + r.email + (r.expiraEm ? " até " + formatarDataCurta(r.expiraEm) + "." : " (sem prazo).");
+      form.reset();
+      renderListaAssinaturas();
+    } catch (err) {
+      if (msg) msg.textContent = "Não foi possível liberar: " + (err && err.message ? err.message : "tente de novo.") + " Se for erro de permissão, publique as regras novas no Firebase Console (Firestore Database > Regras > Publicar).";
+    }
+  });
+})();
+atualizarPlanoNaTela();
+
 function clienteNome(id) { const c = db.clientes.find((x) => x.id === id); return c ? c.nome : "—"; }
 function fornecedorNome(id) {
   if (!id) return "";
@@ -595,6 +720,7 @@ function renderClientes() {
       <button class="btn btn-ghost btn-small" data-excluir-cliente="${c.id}" type="button">Excluir</button></div>`;
   }).join("");
   lista.querySelectorAll("[data-excluir-cliente]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     if (!confirm("Excluir este cliente e seus veículos e ordens?")) return;
     const id = b.dataset.excluirCliente;
     const vids = db.veiculos.filter((v) => v.clienteId === id).map((v) => v.id);
@@ -633,6 +759,7 @@ function renderFornecedores() {
       </div></div>`;
   }).join("");
   lista.querySelectorAll("[data-editar-fornecedor]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     const f = (db.fornecedores || []).find((x) => x.id === b.dataset.editarFornecedor);
     if (!f) return;
     fornecedorEditando = f.id;
@@ -646,6 +773,7 @@ function renderFornecedores() {
     $("#f-nome").focus();
   }));
   lista.querySelectorAll("[data-excluir-fornecedor]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     if (!confirm("Excluir este fornecedor? As peças que usavam ele ficam sem fornecedor.")) return;
     const id = b.dataset.excluirFornecedor;
     db.fornecedores = (db.fornecedores || []).filter((f) => f.id !== id);
@@ -682,6 +810,7 @@ function renderVeiculos() {
     <p class="muted">Cliente: ${esc(clienteNome(v.clienteId))} · Km: ${v.km || "—"}</p>
     <button class="btn btn-ghost btn-small" data-excluir-veiculo="${v.id}" type="button">Excluir</button></div>`).join("");
   lista.querySelectorAll("[data-excluir-veiculo]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     if (!confirm("Excluir este veículo e suas ordens?")) return;
     const id = b.dataset.excluirVeiculo;
     db.veiculos = db.veiculos.filter((v) => v.id !== id);
@@ -710,6 +839,7 @@ function renderOrdens() {
     }).join("");
     lista.querySelectorAll("[data-abrir-os]").forEach((b) => b.addEventListener("click", () => { ordemAberta = b.dataset.abrirOs; renderDetalhe(); }));
     lista.querySelectorAll("[data-excluir-os]").forEach((b) => b.addEventListener("click", () => {
+      if (planoBloqueiaEdicao()) return;
       if (!confirm("Excluir esta ordem de serviço?")) return;
       db.ordens = db.ordens.filter((o) => o.id !== b.dataset.excluirOs);
       if (ordemAberta === b.dataset.excluirOs) ordemAberta = null;
@@ -793,7 +923,18 @@ function renderDetalhe() {
       <button class="btn btn-ghost" id="btn-fechar-detalhe" type="button">Fechar</button>
     </div>
   </div>`;
+  // Somente leitura (teste acabou, sem assinatura): os campos ficam
+  // travados para ver, sem mudar nada; os botões avisam ao tocar.
+  if (obterPlano().somenteLeitura) {
+    el.querySelectorAll("input, select, textarea").forEach((c) => { c.disabled = true; });
+    const nota = document.createElement("p");
+    nota.className = "aviso-plano";
+    nota.textContent = MSG_TESTE_ACABOU_APP;
+    const cartao = el.querySelector(".card");
+    if (cartao) cartao.prepend(nota);
+  }
   $("#det-status").addEventListener("change", (e) => {
+    if (planoBloqueiaEdicao()) { renderDetalhe(); return; }
     o.status = e.target.value;
     if (o.status === "entregue" && !o.entregueEm) o.entregueEm = new Date().toISOString();
     if (o.status !== "entregue") o.entregueEm = null;
@@ -809,16 +950,19 @@ function renderDetalhe() {
     campo.addEventListener("input", () => { lerChecklistDaTela(o); save(db); });
   });
   $("#btn-novo-check-item").addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     lerChecklistDaTela(o);
     normalizarChecklist(o).itens.push({ id: uid(), peca: "", condicao: "OK", obs: "", foto: "" });
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   });
   el.querySelectorAll("[data-remover-check-item]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     lerChecklistDaTela(o);
     normalizarChecklist(o).itens = normalizarChecklist(o).itens.filter((it) => it.id !== b.dataset.removerCheckItem);
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   }));
   el.querySelectorAll("[data-remover-foto]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     const it = normalizarChecklist(o).itens.find((x) => x.id === b.dataset.removerFoto);
     if (it) it.foto = "";
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
@@ -838,10 +982,12 @@ function renderDetalhe() {
   }));
   $("#form-item").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (planoBloqueiaEdicao()) return;
     o.itens.push({ id: uid(), tipo: $("#it-tipo").value, descricao: $("#it-desc").value.trim(), qtd: Number($("#it-qtd").value), preco: Number($("#it-preco").value), fornecedorId: $("#it-fornecedor").value || "" });
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   });
   el.querySelectorAll("[data-remover-item]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
     o.itens = o.itens.filter((it) => it.id !== b.dataset.removerItem);
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
   }));
@@ -854,6 +1000,7 @@ function renderDetalhe() {
     else input.removeAttribute("max");
   });
   function salvarDetalhe() {
+    if (planoBloqueiaEdicao()) return;
     o.descontoTipo = $("#det-desconto-tipo").value === "porcentagem" ? "porcentagem" : "real";
     const d = Math.round(Number($("#det-desconto").value) || 0);
     o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
@@ -878,18 +1025,20 @@ function renderDetalhe() {
 
 // ---------- Formulários ----------
 function toggleForm(id, show) { $(id).classList.toggle("hidden", !show); }
-$("#btn-novo-cliente").addEventListener("click", () => toggleForm("#form-cliente", true));
+$("#btn-novo-cliente").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; toggleForm("#form-cliente", true); });
 $("#btn-cancelar-cliente").addEventListener("click", () => toggleForm("#form-cliente", false));
-$("#btn-novo-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", true); });
+$("#btn-novo-fornecedor").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; fornecedorEditando = null; toggleForm("#form-fornecedor", true); });
 $("#btn-cancelar-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", false); });
 $("#f-cnpj").addEventListener("input", (e) => { e.target.value = formatarCnpj(e.target.value); });
 $("#busca-fornecedor").addEventListener("input", (e) => { buscaFornecedor = e.target.value.trim(); renderFornecedores(); });
 $("#btn-novo-veiculo").addEventListener("click", () => {
+  if (planoBloqueiaEdicao()) return;
   if (!db.clientes.length) { alert("Cadastre um cliente primeiro."); irPara("clientes"); return; }
   toggleForm("#form-veiculo", true);
 });
 $("#btn-cancelar-veiculo").addEventListener("click", () => toggleForm("#form-veiculo", false));
 $("#btn-nova-os").addEventListener("click", () => {
+  if (planoBloqueiaEdicao()) return;
   if (!db.veiculos.length) { alert("Cadastre um veículo primeiro."); irPara("veiculos"); return; }
   toggleForm("#form-os", true);
 });
@@ -897,11 +1046,13 @@ $("#btn-cancelar-os").addEventListener("click", () => toggleForm("#form-os", fal
 
 $("#form-cliente").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
   db.clientes.push({ id: uid(), nome: $("#c-nome").value.trim(), telefone: $("#c-telefone").value.trim(), email: $("#c-email").value.trim() });
   save(db); e.target.reset(); toggleForm("#form-cliente", false); renderAll();
 });
 $("#form-fornecedor").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
   if (!cnpjValido($("#f-cnpj").value)) { alert("CNPJ incompleto — digite os 14 dígitos ou deixe em branco."); $("#f-cnpj").focus(); return; }
   const dados = { nome: $("#f-nome").value.trim(), cnpj: $("#f-cnpj").value.trim(), telefone: $("#f-telefone").value.trim(), email: $("#f-email").value.trim(), endereco: $("#f-endereco").value.trim(), obs: $("#f-obs").value.trim() };
   if (fornecedorEditando) {
@@ -916,17 +1067,20 @@ $("#form-fornecedor").addEventListener("submit", (e) => {
 });
 $("#form-veiculo").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
   db.veiculos.push({ id: uid(), placa: $("#v-placa").value.trim().toUpperCase(), clienteId: $("#v-cliente").value, marca: $("#v-marca").value.trim(), modelo: $("#v-modelo").value.trim(), ano: $("#v-ano").value, cor: $("#v-cor").value.trim(), km: $("#v-km").value });
   save(db); e.target.reset(); toggleForm("#form-veiculo", false); renderAll();
 });
 $("#form-os").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
   db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, descontoTipo: "real", itens: [], checklist: { combustivel: "", itens: [] }, entregueEm: null });
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 
 // ---------- Limpar ----------
 $("#btn-limpar").addEventListener("click", () => {
+  if (planoBloqueiaEdicao()) return;
   const naNuvem = !!(window.OficinaFirebase && window.OficinaFirebase.usuario);
   if (!confirm(naNuvem
     ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
@@ -1082,5 +1236,5 @@ $("#btn-limpar").addEventListener("click", () => {
   renderOrdemAbas();
 })();
 
-function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); }
+function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();

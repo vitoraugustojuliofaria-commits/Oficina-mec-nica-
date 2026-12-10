@@ -30,6 +30,7 @@
     </div>
   </div>
   <div class="top-actions">
+    <span id="plano-badge" class="plano-badge hidden"></span>
     <span id="conta-email" class="conta-email hidden"></span>
     <button class="btn btn-ghost hidden" id="btn-sair" type="button">Sair</button>
     <button class="btn btn-ghost danger" id="btn-limpar" type="button">Limpar dados</button>
@@ -75,6 +76,7 @@
 
   <!-- PAINEL -->
   <section id="tab-painel" class="panel active">
+    <div id="aviso-plano" class="aviso-plano hidden"></div>
     <div class="cards">
       <div class="stat"><span class="stat-label">Veículos na oficina</span><strong id="stat-oficina">0</strong></div>
       <div class="stat"><span class="stat-label">Aguardando peça</span><strong id="stat-peca">0</strong></div>
@@ -273,6 +275,36 @@
       <div class="form-actions">
         <button class="btn btn-ghost" id="btn-reset-ordem-abas" type="button">Voltar à ordem padrão</button>
       </div>
+    </div>
+    <div class="card config-plano">
+      <h3 style="margin:0">Plano e assinatura</h3>
+      <p class="muted" id="plano-status" style="margin:0">Carregando plano…</p>
+      <p class="muted" style="margin:0">Conta nova tem 14 dias de teste com acesso completo. Depois do teste, sem assinatura a conta fica só para ver os dados — nada é apagado. Para liberar, fale com a oficina.</p>
+    </div>
+    <div class="card config-assinaturas hidden" id="card-assinaturas">
+      <h3 style="margin:0">Assinaturas (administrador)</h3>
+      <p class="muted" style="margin:0">Libere a assinatura de uma conta pelo e-mail dela. A liberação vale a partir de hoje, pelo prazo escolhido.</p>
+      <form id="form-assinatura" class="form">
+        <div class="row">
+          <label>E-mail da conta
+            <input id="assinatura-email" type="email" required placeholder="cliente@email.com" autocomplete="off">
+          </label>
+          <label>Prazo
+            <select id="assinatura-prazo">
+              <option value="30">30 dias</option>
+              <option value="90">90 dias</option>
+              <option value="365">1 ano</option>
+              <option value="vitalicio">Sem prazo (vitalício)</option>
+            </select>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Liberar assinatura</button>
+        </div>
+      </form>
+      <p id="assinaturas-msg" class="login-msg"></p>
+      <h4>Assinaturas liberadas</h4>
+      <div id="assinaturas-lista" class="list"></div>
     </div>
     <div class="card config-conta">
       <h3 style="margin:0">Conta — login na nuvem</h3>

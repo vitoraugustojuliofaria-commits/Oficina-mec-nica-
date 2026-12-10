@@ -19,6 +19,50 @@ const configurado = typeof cfg.apiKey === "string" && cfg.apiKey.trim() !== ""
 const $ = (s) => document.querySelector(s);
 const MSG_NAO_CONFIGURADO = "Login na nuvem ainda não configurado — seus dados continuam salvos só neste navegador";
 
+// ---------- Planos e assinaturas ----------
+// Dois planos: "Gratuito" (teste de 14 dias a partir da criação da conta)
+// e "Premium" (liberado pelo administrador). Assinaturas ficam no
+// Firestore, coleção "assinaturas", um documento por e-mail (id = e-mail
+// em minúsculas): { email, plano: "premium", expiraEm, liberadoPor, criadoEm }.
+// expiraEm null = vitalício. Sem login (modo local), não há bloqueio.
+const ADMIN_EMAIL = "vitoraugustojuliofaria@gmail.com";
+const PLANO_CACHE_KEY = "oficina-mecanica-plano";
+const DIAS_TESTE = 14;
+const MSG_TESTE_ACABOU = "Seu período de teste acabou. Fale com a oficina para liberar sua assinatura.";
+
+function estadoPlanoLocal() {
+  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null, origem: "local", carregado: false };
+}
+function lerPlanoCache() {
+  try {
+    const raw = localStorage.getItem(PLANO_CACHE_KEY);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || typeof c !== "object" || typeof c.email !== "string") return null;
+    return c;
+  } catch (e) { return null; }
+}
+function salvarPlanoCache(estado) {
+  try { localStorage.setItem(PLANO_CACHE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço: segue sem cache */ }
+}
+// Estado público do plano, lido pelo app.js. "plano-atualizado" avisa
+// o app.js para redesenhar o selo do plano e o painel do administrador.
+window.OficinaAssinatura = {
+  ADMIN_EMAIL,
+  MSG_TESTE_ACABOU,
+  estado: estadoPlanoLocal(),
+  lerCache: lerPlanoCache,
+  liberar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  revogar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  listar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  recarregar() { return Promise.resolve(window.OficinaAssinatura.estado); }
+};
+function definirPlano(estado, salvar = true) {
+  window.OficinaAssinatura.estado = estado;
+  if (salvar) salvarPlanoCache(estado);
+  window.dispatchEvent(new CustomEvent("plano-atualizado", { detail: estado }));
+}
+
 function mostrarErro(msg) {
   const el = $("#login-erro");
   if (el) el.textContent = msg;
@@ -132,6 +176,97 @@ if (!configurado) {
       let timerSync = null;
       let uidAtual = null;
 
+      // Lê a assinatura da conta logada e decide o plano. O administrador
+      // é sempre Premium, sem prazo. Sem documento, vale o teste de 14
+      // dias contado da criação da conta (auth metadata.creationTime).
+      // Offline (ou com as regras ainda não publicadas), usa o último
+      // plano conhecido em cache; sem cache, cai no teste da criação.
+      async function carregarAssinatura(user) {
+        const email = String(user.email || "").trim().toLowerCase();
+        const agora = new Date();
+        const criadoEm = user.metadata && user.metadata.creationTime
+          ? new Date(user.metadata.creationTime) : null;
+        const testeAte = criadoEm ? new Date(criadoEm.getTime() + DIAS_TESTE * 24 * 60 * 60 * 1000) : null;
+        const testeAteISO = testeAte && !isNaN(testeAte) ? testeAte.toISOString() : null;
+        const base = { email, isAdmin: email === ADMIN_EMAIL, carregado: true, origem: "nuvem" };
+        if (email === ADMIN_EMAIL) {
+          definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: null, testeAte: null });
+          return;
+        }
+        try {
+          const snap = await fsMod.getDoc(fsMod.doc(dbFirestore, "assinaturas", email));
+          if (snap.exists()) {
+            const d = snap.data() || {};
+            if (d.plano === "premium") {
+              const expira = d.expiraEm && typeof d.expiraEm.toDate === "function"
+                ? d.expiraEm.toDate() : (d.expiraEm ? new Date(d.expiraEm) : null);
+              const expiraISO = expira && !isNaN(expira) ? expira.toISOString() : null;
+              if (!expiraISO || new Date(expiraISO) > agora) {
+                definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: expiraISO, testeAte: null });
+                return;
+              }
+              // Assinatura vencida: somente leitura (o teste já passou há muito).
+              definirPlano({ ...base, plano: "gratuito", somenteLeitura: true, expiraEm: expiraISO, testeAte: testeAteISO });
+              return;
+            }
+          }
+        } catch (e) {
+          const cache = lerPlanoCache();
+          if (cache && cache.email === email) {
+            definirPlano({ ...cache, carregado: true, origem: "cache" });
+            return;
+          }
+        }
+        const emTeste = testeAte ? testeAte > agora : true;
+        definirPlano({ ...base, plano: "gratuito", somenteLeitura: !emTeste, expiraEm: null, testeAte: testeAteISO });
+      }
+
+      // Funções do administrador (as regras do Firestore só deixam o
+      // admin escrever/apagar em "assinaturas" — ver firestore.rules).
+      window.OficinaAssinatura.liberar = async (emailConta, prazoDias) => {
+        const email = String(emailConta || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Digite um e-mail válido.");
+        const admin = window.OficinaFirebase.usuario;
+        const expiraEm = prazoDias
+          ? fsMod.Timestamp.fromDate(new Date(Date.now() + prazoDias * 24 * 60 * 60 * 1000)) : null;
+        await fsMod.setDoc(fsMod.doc(dbFirestore, "assinaturas", email), {
+          email,
+          plano: "premium",
+          expiraEm,
+          liberadoPor: (admin && admin.email) || ADMIN_EMAIL,
+          criadoEm: fsMod.serverTimestamp()
+        });
+        return { email, expiraEm: expiraEm ? expiraEm.toDate().toISOString() : null };
+      };
+      // Revogar = apagar o documento: a conta volta ao teste (ou ao
+      // somente leitura, se o teste já passou).
+      window.OficinaAssinatura.revogar = async (emailConta) => {
+        const email = String(emailConta || "").trim().toLowerCase();
+        await fsMod.deleteDoc(fsMod.doc(dbFirestore, "assinaturas", email));
+      };
+      window.OficinaAssinatura.listar = async () => {
+        const snap = await fsMod.getDocs(fsMod.collection(dbFirestore, "assinaturas"));
+        const lista = [];
+        snap.forEach((d) => {
+          const v = d.data() || {};
+          const ex = v.expiraEm && typeof v.expiraEm.toDate === "function"
+            ? v.expiraEm.toDate() : (v.expiraEm ? new Date(v.expiraEm) : null);
+          lista.push({
+            email: v.email || d.id,
+            plano: v.plano || "premium",
+            expiraEm: ex && !isNaN(ex) ? ex.toISOString() : null,
+            liberadoPor: v.liberadoPor || ""
+          });
+        });
+        lista.sort((a, b) => (a.email || "").localeCompare(b.email || ""));
+        return lista;
+      };
+      window.OficinaAssinatura.recarregar = async () => {
+        const u = window.OficinaFirebase.usuario;
+        if (u) await carregarAssinatura(u);
+        return window.OficinaAssinatura.estado;
+      };
+
       function docDados(uid) {
         return fsMod.doc(dbFirestore, "users", uid, "data");
       }
@@ -209,8 +344,12 @@ if (!configurado) {
           mostrarMsg("");
           mostrarErro("");
           await carregarDadosDaNuvem(user);
+          await carregarAssinatura(user);
         } else {
           uidAtual = null;
+          // Sem login: modo local, sem bloqueio — e sem apagar o plano em
+          // cache da última conta (ele vale de novo no próximo login).
+          definirPlano(estadoPlanoLocal(), false);
           // Volta aos dados locais deste navegador.
           try {
             if (typeof load === "function" && typeof db !== "undefined") db = load();
