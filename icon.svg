@@ -1,11 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="96" fill="#2b2b2e"/>
   <rect x="14" y="14" width="484" height="484" rx="88" fill="none" stroke="#f97316" stroke-width="10"/>
-  <!-- chave de boca (wrench) -->
-  <g stroke="#f97316" stroke-width="52" stroke-linecap="round" fill="none">
-    <line x1="168" y1="356" x2="318" y2="206"/>
-  </g>
-  <circle cx="356" cy="168" r="72" fill="none" stroke="#f97316" stroke-width="34"/>
-  <polygon points="392,74 452,128 404,196" fill="#2b2b2e"/>
-  <text x="256" y="452" font-family="Arial, Helvetica, sans-serif" font-size="132" font-weight="bold" fill="#ffffff" text-anchor="middle">OM</text>
+  <!-- engrenagem -->
+  <polygon points="203.2,128.5 222.4,83.2 289.6,83.2 308.8,128.5 308.8,128.5 354.4,110.1 401.9,157.6 383.5,203.2 383.5,203.2 428.8,222.4 428.8,289.6 383.5,308.8 383.5,308.8 401.9,354.4 354.4,401.9 308.8,383.5 308.8,383.5 289.6,428.8 222.4,428.8 203.2,383.5 203.2,383.5 157.6,401.9 110.1,354.4 128.5,308.8 128.5,308.8 83.2,289.6 83.2,222.4 128.5,203.2 128.5,203.2 110.1,157.6 157.6,110.1 203.2,128.5" fill="#f97316"/>
+  <circle cx="256" cy="256" r="62" fill="#2b2b2e"/>
+  <circle cx="256" cy="256" r="62" fill="none" stroke="#f97316" stroke-width="6"/>
 </svg>
