@@ -316,13 +316,22 @@ function renderDetalhe() {
     if (pct) { input.max = "100"; if (Number(input.value) > 100) input.value = "100"; }
     else input.removeAttribute("max");
   });
-  $("#btn-salvar-detalhe").addEventListener("click", () => {
+  function salvarDetalhe() {
     o.descontoTipo = $("#det-desconto-tipo").value === "porcentagem" ? "porcentagem" : "real";
     const d = Number($("#det-desconto").value) || 0;
     o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
     o.obs = $("#det-obs").value.trim();
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
-    alert("Ordem salva.");
+    const btn = document.getElementById("btn-salvar-detalhe");
+    if (btn) {
+      btn.textContent = "Salvo ✓";
+      setTimeout(() => { const b = document.getElementById("btn-salvar-detalhe"); if (b) b.textContent = "Salvar alterações"; }, 1200);
+    }
+  }
+  $("#btn-salvar-detalhe").addEventListener("click", salvarDetalhe);
+  ["#det-desconto", "#det-desconto-tipo", "#det-obs"].forEach((sel) => {
+    const campo = $(sel);
+    if (campo) campo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); salvarDetalhe(); } });
   });
   $("#btn-fechar-detalhe").addEventListener("click", () => { ordemAberta = null; renderDetalhe(); });
 }
