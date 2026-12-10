@@ -101,6 +101,300 @@ function comprimirFoto(arquivo) {
   });
 }
 
+// ---------- PDF do orçamento (compartilhar com o cliente) ----------
+// Gera o PDF com jsPDF (CDN, carregado só na hora de compartilhar).
+// Se o jsPDF não carregar (sem internet, por exemplo), cai para a
+// impressão: o documento é montado em #print-area e impresso/salvo
+// em PDF pelo navegador.
+const JSPDF_CDN = "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js";
+let jspdfPromise = null;
+function carregarJsPDF() {
+  if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  if (jspdfPromise) return jspdfPromise;
+  jspdfPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = JSPDF_CDN;
+    const timer = setTimeout(() => reject(new Error("timeout")), 15000);
+    script.onload = () => {
+      clearTimeout(timer);
+      if (window.jspdf && window.jspdf.jsPDF) resolve(window.jspdf.jsPDF);
+      else reject(new Error("jspdf"));
+    };
+    script.onerror = () => { clearTimeout(timer); reject(new Error("rede")); };
+    document.head.appendChild(script);
+  });
+  jspdfPromise.catch(() => { jspdfPromise = null; });
+  return jspdfPromise;
+}
+function dadosOrcamento(o) {
+  const v = veiculoDe(o.veiculoId) || {};
+  const cliente = db.clientes.find((c) => c.id === v.clienteId) || {};
+  const cl = normalizarChecklist(o);
+  return {
+    nomeOficina: (config.nomeOficina || NOME_PADRAO).trim() || NOME_PADRAO,
+    data: new Date().toLocaleDateString("pt-BR"),
+    numero: o.numero,
+    problema: o.problema || "",
+    previsao: o.previsao || "",
+    kmEntrada: o.kmEntrada || "",
+    obs: o.obs || "",
+    cliente: { nome: cliente.nome || "—", telefone: cliente.telefone || "", email: cliente.email || "" },
+    veiculo: {
+      descricao: [v.marca, v.modelo].filter(Boolean).join(" ") || "—",
+      placa: v.placa || "—", ano: v.ano || "", cor: v.cor || ""
+    },
+    itens: (o.itens || []).map((it) => ({
+      tipo: it.tipo === "peca" ? "Peça" : "Serviço",
+      descricao: it.descricao || "",
+      qtd: Number(it.qtd) || 0,
+      preco: Number(it.preco) || 0
+    })),
+    totais: totais(o),
+    combustivel: cl.combustivel || "",
+    checklistItens: cl.itens.filter((it) => it.peca || it.obs)
+  };
+}
+function nomeArquivoPdf(o, d) {
+  const cliente = (d.cliente.nome || "cliente").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "cliente";
+  return `Orcamento-OS-${o.numero}-${cliente}.pdf`;
+}
+function gerarPdfOrcamento(o) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const d = dadosOrcamento(o);
+  const MARGEM = 14, LARGURA_UTIL = 210 - MARGEM * 2;
+  const GRAFITE = [43, 43, 46], LARANJA = [249, 115, 22], CINZA_TEXTO = [90, 90, 96];
+  let y = 18;
+  function precisaNovaPagina(altura) {
+    if (y + altura > 275) { doc.addPage(); y = 16; }
+  }
+  function secao(titulo) {
+    precisaNovaPagina(14);
+    y += 4;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12);
+    doc.setTextColor(...GRAFITE);
+    doc.text(titulo, MARGEM, y);
+    y += 2;
+    doc.setDrawColor(...LARANJA); doc.setLineWidth(0.6);
+    doc.line(MARGEM, y, MARGEM + LARGURA_UTIL, y);
+    y += 6;
+  }
+  function paragrafo(rotulo, valor) {
+    if (!valor) return;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+    doc.setTextColor(...GRAFITE);
+    const rotuloLargura = doc.getTextWidth(rotulo + " ");
+    doc.text(rotulo, MARGEM, y);
+    doc.setFont("helvetica", "normal");
+    const linhas = doc.splitTextToSize(String(valor), LARGURA_UTIL - rotuloLargura);
+    linhas.forEach((linha, i) => {
+      precisaNovaPagina(6);
+      doc.text(linha, MARGEM + (i === 0 ? rotuloLargura : 0), y);
+      y += 5.5;
+    });
+    y += 1;
+  }
+  // Cabeçalho
+  doc.setFillColor(...LARANJA); doc.rect(0, 0, 210, 4, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(18);
+  doc.setTextColor(...GRAFITE);
+  doc.text(d.nomeOficina, MARGEM, y);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+  doc.setTextColor(...CINZA_TEXTO);
+  doc.text(d.data, 210 - MARGEM, y, { align: "right" });
+  y += 8;
+  doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+  doc.setTextColor(...GRAFITE);
+  doc.text(`Orçamento — Ordem de Serviço nº ${d.numero}`, MARGEM, y);
+  y += 4;
+  doc.setDrawColor(...GRAFITE); doc.setLineWidth(0.4);
+  doc.line(MARGEM, y, MARGEM + LARGURA_UTIL, y);
+  y += 8;
+  // Cliente e veículo
+  secao("Cliente");
+  paragrafo("Nome:", d.cliente.nome);
+  paragrafo("Telefone:", d.cliente.telefone);
+  paragrafo("E-mail:", d.cliente.email);
+  secao("Veículo");
+  paragrafo("Veículo:", d.veiculo.descricao);
+  paragrafo("Placa:", d.veiculo.placa);
+  paragrafo("Ano:", d.veiculo.ano ? String(d.veiculo.ano) : "");
+  paragrafo("Cor:", d.veiculo.cor);
+  paragrafo("Km de entrada:", d.kmEntrada ? String(d.kmEntrada) : "");
+  paragrafo("Previsão de entrega:", d.previsao ? String(d.previsao).split("-").reverse().join("/") : "");
+  paragrafo("Problema relatado:", d.problema);
+  // Itens
+  secao("Itens do orçamento");
+  const colDesc = MARGEM, colQtd = 122, colPreco = 142, colSub = 172, colFim = MARGEM + LARGURA_UTIL;
+  doc.setFillColor(...GRAFITE);
+  doc.rect(MARGEM, y - 4.5, LARGURA_UTIL, 7, "F");
+  doc.setFont("helvetica", "bold"); doc.setFontSize(10);
+  doc.setTextColor(255, 255, 255);
+  doc.text("Descrição", colDesc + 2, y);
+  doc.text("Qtd.", colQtd, y);
+  doc.text("Preço un.", colPreco, y);
+  doc.text("Subtotal", colSub, y);
+  y += 5;
+  doc.setTextColor(...GRAFITE);
+  doc.setFont("helvetica", "normal");
+  if (!d.itens.length) {
+    doc.text("Nenhum item no orçamento.", MARGEM, y);
+    y += 6;
+  }
+  d.itens.forEach((it) => {
+    const linhas = doc.splitTextToSize(`${it.descricao} (${it.tipo})`, colQtd - colDesc - 4);
+    const altura = Math.max(7, linhas.length * 5.5 + 1.5);
+    precisaNovaPagina(altura);
+    linhas.forEach((linha, i) => doc.text(linha, colDesc + 2, y + i * 5.5));
+    doc.text(String(it.qtd), colQtd, y);
+    doc.text(brl(it.preco), colPreco, y);
+    doc.text(brl(it.qtd * it.preco), colSub, y);
+    y += altura;
+    doc.setDrawColor(221, 221, 225); doc.setLineWidth(0.2);
+    doc.line(MARGEM, y - 1.5, colFim, y - 1.5);
+  });
+  // Totais
+  y += 3;
+  const t = d.totais;
+  function linhaTotal(rotulo, valor, destaque) {
+    precisaNovaPagina(7);
+    doc.setFont("helvetica", destaque ? "bold" : "normal");
+    doc.setFontSize(destaque ? 13 : 10);
+    doc.text(rotulo, colPreco - 30, y, { align: "right" });
+    doc.text(valor, colFim, y, { align: "right" });
+    y += destaque ? 7 : 6;
+  }
+  linhaTotal("Subtotal", brl(t.subtotal), false);
+  linhaTotal(t.descontoTipo === "porcentagem" ? `Desconto (${t.descontoValor}%)` : "Desconto", "− " + brl(t.desconto), false);
+  linhaTotal("Total", brl(t.total), true);
+  // Checklist de entrada (sem fotos — as fotos ficam no app)
+  if (d.combustivel || d.checklistItens.length) {
+    secao("Checklist de entrada — como o veículo chegou");
+    paragrafo("Combustível na entrada:", d.combustivel);
+    d.checklistItens.forEach((it) => {
+      precisaNovaPagina(6);
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+      doc.setTextColor(...GRAFITE);
+      const texto = `• ${it.peca || "Peça"} — ${it.condicao || ""}${it.obs ? ": " + it.obs : ""}`;
+      doc.splitTextToSize(texto, LARGURA_UTIL).forEach((linha) => {
+        precisaNovaPagina(6);
+        doc.text(linha, MARGEM, y);
+        y += 5.5;
+      });
+    });
+    y += 1;
+  }
+  // Observações e validade
+  if (d.obs) { secao("Observações"); paragrafo("", d.obs); }
+  precisaNovaPagina(10);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+  doc.setTextColor(...CINZA_TEXTO);
+  doc.text("Orçamento válido por 15 dias.", MARGEM, y);
+  y += 20;
+  // Assinatura
+  precisaNovaPagina(24);
+  doc.setDrawColor(...GRAFITE); doc.setLineWidth(0.4);
+  doc.line(MARGEM, y, MARGEM + 80, y);
+  y += 5;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+  doc.setTextColor(...GRAFITE);
+  doc.text("Assinatura do cliente", MARGEM, y);
+  y += 5;
+  doc.text(d.cliente.nome, MARGEM, y);
+  // Numeração de páginas
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+    doc.setTextColor(...CINZA_TEXTO);
+    doc.text(`Página ${i} de ${paginas}`, 105, 290, { align: "center" });
+  }
+  return doc;
+}
+// Versão em HTML do mesmo documento, usada quando o PDF não pode
+// ser gerado (jsPDF sem internet): abre a impressão do navegador,
+// de onde dá para salvar em PDF ou imprimir.
+function gerarHtmlOrcamento(o) {
+  const d = dadosOrcamento(o);
+  const t = d.totais;
+  const linha = (rotulo, valor) => valor ? `<p><strong>${esc(rotulo)}</strong> ${esc(valor)}</p>` : "";
+  return `<div class="print-doc">
+    <h1>${esc(d.nomeOficina)}</h1>
+    <p class="print-data">${esc(d.data)}</p>
+    <h2>Orçamento — Ordem de Serviço nº ${d.numero}</h2>
+    <h3>Cliente</h3>
+    ${linha("Nome:", d.cliente.nome)}
+    ${linha("Telefone:", d.cliente.telefone)}
+    ${linha("E-mail:", d.cliente.email)}
+    <h3>Veículo</h3>
+    ${linha("Veículo:", d.veiculo.descricao)}
+    ${linha("Placa:", d.veiculo.placa)}
+    ${linha("Ano:", d.veiculo.ano ? String(d.veiculo.ano) : "")}
+    ${linha("Cor:", d.veiculo.cor)}
+    ${linha("Km de entrada:", d.kmEntrada ? String(d.kmEntrada) : "")}
+    ${linha("Previsão de entrega:", d.previsao ? String(d.previsao).split("-").reverse().join("/") : "")}
+    ${linha("Problema relatado:", d.problema)}
+    <h3>Itens do orçamento</h3>
+    ${d.itens.length ? `<table><thead><tr><th>Descrição</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th></tr></thead><tbody>
+      ${d.itens.map((it) => `<tr><td>${esc(it.descricao)} (${esc(it.tipo)})</td><td>${it.qtd}</td><td>${brl(it.preco)}</td><td>${brl(it.qtd * it.preco)}</td></tr>`).join("")}
+    </tbody></table>` : "<p>Nenhum item no orçamento.</p>"}
+    <p>Subtotal: <strong>${brl(t.subtotal)}</strong></p>
+    <p>${t.descontoTipo === "porcentagem" ? `Desconto (${t.descontoValor}%)` : "Desconto"}: <strong>− ${brl(t.desconto)}</strong></p>
+    <p class="print-total">Total: <strong>${brl(t.total)}</strong></p>
+    ${(d.combustivel || d.checklistItens.length) ? `<h3>Checklist de entrada — como o veículo chegou</h3>
+    ${linha("Combustível na entrada:", d.combustivel)}
+    ${d.checklistItens.map((it) => `<p>• ${esc(it.peca || "Peça")} — ${esc(it.condicao || "")}${it.obs ? ": " + esc(it.obs) : ""}</p>`).join("")}` : ""}
+    ${d.obs ? `<h3>Observações</h3><p>${esc(d.obs)}</p>` : ""}
+    <p>Orçamento válido por 15 dias.</p>
+    <div class="print-assinatura"><p>________________________________</p><p>Assinatura do cliente</p><p>${esc(d.cliente.nome)}</p></div>
+  </div>`;
+}
+function imprimirOrcamento(o) {
+  const area = document.getElementById("print-area");
+  if (!area) { window.print(); return; }
+  area.innerHTML = gerarHtmlOrcamento(o);
+  window.print();
+}
+async function compartilharPdfOrcamento(o, botao) {
+  const d = dadosOrcamento(o);
+  const nomeArquivo = nomeArquivoPdf(o, d);
+  const textoOriginal = botao ? botao.textContent : "";
+  if (botao) { botao.disabled = true; botao.textContent = "Gerando PDF…"; }
+  try {
+    await carregarJsPDF();
+    const doc = gerarPdfOrcamento(o);
+    const blob = doc.output("blob");
+    const arquivo = new File([blob], nomeArquivo, { type: "application/pdf" });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      try {
+        await navigator.share({
+          files: [arquivo],
+          title: `Orçamento — OS #${o.numero}`,
+          text: `Orçamento da ${d.nomeOficina} — Ordem de Serviço nº ${o.numero}`
+        });
+        return;
+      } catch (e) {
+        // Usuário fechou o menu de compartilhar: não abre a impressão.
+        if (e && e.name === "AbortError") return;
+        throw e;
+      }
+    }
+    // Sem compartilhamento (PC, por exemplo): baixa o PDF.
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = nomeArquivo;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) {
+    // jsPDF não carregou ou o compartilhamento falhou: usa a impressão
+    // do navegador, de onde dá para salvar em PDF.
+    imprimirOrcamento(o);
+  } finally {
+    if (botao) { botao.disabled = false; botao.textContent = textoOriginal; }
+  }
+}
+
 // ---------- Nome da oficina (por usuário/navegador) ----------
 // Chave separada dos dados: "Limpar dados" não apaga o nome da oficina.
 // O manifesto PWA continua "Oficina Mecânica" — só o nome na interface muda.
@@ -403,6 +697,7 @@ function renderDetalhe() {
     </div>
     <div class="form-actions" style="margin-top:12px">
       <button class="btn btn-primary" id="btn-salvar-detalhe" type="button">Salvar alterações</button>
+      <button class="btn btn-primary" id="btn-compartilhar-pdf" type="button">📄 Compartilhar PDF</button>
       <button class="btn btn-ghost" id="btn-fechar-detalhe" type="button">Fechar</button>
     </div>
   </div>`;
@@ -480,6 +775,8 @@ function renderDetalhe() {
     }
   }
   $("#btn-salvar-detalhe").addEventListener("click", salvarDetalhe);
+  const btnPdf = $("#btn-compartilhar-pdf");
+  if (btnPdf) btnPdf.addEventListener("click", () => compartilharPdfOrcamento(o, btnPdf));
   ["#det-desconto", "#det-desconto-tipo", "#det-obs"].forEach((sel) => {
     const campo = $(sel);
     if (campo) campo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); salvarDetalhe(); } });

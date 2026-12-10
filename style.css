@@ -277,6 +277,23 @@ body.precisa-login .footer { display: none; }
 }
 .check-foto-btn { cursor: pointer; }
 
+/* ---------- Impressão do orçamento (fallback do PDF) ---------- */
+.print-area { display: none; }
+@media print {
+  body > *:not(#print-area) { display: none !important; }
+  #print-area { display: block !important; color: #000; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; padding: 8px; }
+  .print-doc h1 { font-size: 20px; margin: 0 0 2px; }
+  .print-doc h2 { font-size: 16px; margin: 12px 0 8px; }
+  .print-doc h3 { font-size: 14px; margin: 14px 0 4px; border-bottom: 2px solid #f97316; padding-bottom: 2px; }
+  .print-doc p { font-size: 13px; margin: 3px 0; }
+  .print-doc .print-data { color: #555; }
+  .print-doc table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+  .print-doc th, .print-doc td { border: 1px solid #999; padding: 6px; text-align: left; font-size: 13px; }
+  .print-doc th { background: #eee; }
+  .print-doc .print-total { font-size: 16px; }
+  .print-doc .print-assinatura { margin-top: 48px; }
+}
+
 /* ---------- Configurações: ordem das abas ---------- */
 .config-abas { display: grid; gap: 12px; }
 .ordem-abas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
