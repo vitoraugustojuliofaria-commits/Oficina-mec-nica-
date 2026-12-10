@@ -130,11 +130,11 @@ function totais(os) {
   const pecas = os.itens.filter((i) => i.tipo === "peca").reduce((s, i) => s + i.qtd * i.preco, 0);
   const mao = os.itens.filter((i) => i.tipo === "servico").reduce((s, i) => s + i.qtd * i.preco, 0);
   const subtotal = pecas + mao;
-  const descontoValor = Number(os.desconto) || 0;
+  const descontoValor = Math.round(Number(os.desconto) || 0);
   const descontoTipo = os.descontoTipo === "porcentagem" ? "porcentagem" : "real";
-  const desconto = descontoTipo === "porcentagem"
+  const desconto = Math.round(descontoTipo === "porcentagem"
     ? Math.min(subtotal, subtotal * Math.max(0, Math.min(100, descontoValor)) / 100)
-    : Math.max(0, descontoValor);
+    : Math.max(0, descontoValor));
   return { pecas, mao, subtotal, desconto, descontoTipo, descontoValor, total: Math.max(0, subtotal - desconto) };
 }
 
@@ -277,7 +277,7 @@ function renderDetalhe() {
       <button class="btn btn-primary" type="submit">Adicionar item</button>
     </form>
     <div class="row" style="margin-top:12px">
-      <label>Desconto (<span id="det-desconto-unidade">${t.descontoTipo === "porcentagem" ? "%" : "R$"}</span>) <input id="det-desconto" type="number" min="0" ${t.descontoTipo === "porcentagem" ? 'max="100" step="0.1"' : 'step="0.01"'} value="${o.desconto || 0}"></label>
+      <label>Desconto (<span id="det-desconto-unidade">${t.descontoTipo === "porcentagem" ? "%" : "R$"}</span>) <input id="det-desconto" type="number" min="0" step="1" ${t.descontoTipo === "porcentagem" ? 'max="100"' : ""} value="${o.desconto || 0}"></label>
       <label>Tipo de desconto <select id="det-desconto-tipo"><option value="real" ${t.descontoTipo !== "porcentagem" ? "selected" : ""}>R$ (valor fixo)</option><option value="porcentagem" ${t.descontoTipo === "porcentagem" ? "selected" : ""}>% (porcentagem)</option></select></label>
       <label>Observações <input id="det-obs" value="${esc(o.obs || "")}"></label>
     </div>
@@ -312,13 +312,13 @@ function renderDetalhe() {
     const pct = e.target.value === "porcentagem";
     $("#det-desconto-unidade").textContent = pct ? "%" : "R$";
     const input = $("#det-desconto");
-    input.step = pct ? "0.1" : "0.01";
+    input.step = "1";
     if (pct) { input.max = "100"; if (Number(input.value) > 100) input.value = "100"; }
     else input.removeAttribute("max");
   });
   function salvarDetalhe() {
     o.descontoTipo = $("#det-desconto-tipo").value === "porcentagem" ? "porcentagem" : "real";
-    const d = Number($("#det-desconto").value) || 0;
+    const d = Math.round(Number($("#det-desconto").value) || 0);
     o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
     o.obs = $("#det-obs").value.trim();
     save(db); renderAll(); ordemAberta = o.id; renderDetalhe();
