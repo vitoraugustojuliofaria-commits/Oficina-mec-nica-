@@ -1,13 +1,17 @@
 // Oficina Mecânica — service worker: cache do app shell para uso offline.
 // Versão do cache: mude CACHE_NAME quando os arquivos do app mudarem.
-const CACHE_NAME = "oficina-mecanica-v4";
+const CACHE_NAME = "oficina-mecanica-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-maskable-512.png",
+  "./apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
