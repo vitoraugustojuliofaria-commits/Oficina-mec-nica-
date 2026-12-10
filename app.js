@@ -589,13 +589,38 @@ function abrirPlanos() {
     const dlg = document.getElementById("dialog-planos");
     if (dlg) dlg.close();
   });
-  document.querySelectorAll("[data-assinar-plano]").forEach((b) => b.addEventListener("click", () => {
-    const plano = PLANOS[b.dataset.assinarPlano];
+  // Assinar: cria o pagamento no Mercado Pago (Checkout Pro) pelo
+  // backend /api/create-preference e leva o cliente para pagar lá.
+  // Precisa estar logado, porque a assinatura é liberada no e-mail da
+  // conta. Se o pagamento automático ainda não estiver configurado no
+  // servidor, mostra a mensagem de falar com a oficina (nada quebra).
+  document.querySelectorAll("[data-assinar-plano]").forEach((b) => b.addEventListener("click", async () => {
+    const planoId = b.dataset.assinarPlano;
+    const plano = PLANOS[planoId];
     if (!plano) return;
     const msg = document.getElementById("planos-msg");
-    if (msg) {
-      msg.textContent = "Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta. O pagamento não é feito aqui no app.";
-      msg.classList.remove("hidden");
+    const mostrarMsg = (texto) => { if (msg) { msg.textContent = texto; msg.classList.remove("hidden"); } };
+    const p = obterPlano();
+    if (!p.email) {
+      mostrarMsg("Para assinar, primeiro crie uma conta ou entre com a sua. Feche esta janela e toque em “Entrar / criar conta” na aba Configurações — depois volte aqui e escolha o plano.");
+      return;
+    }
+    b.disabled = true;
+    const textoOriginal = b.textContent;
+    b.textContent = "Abrindo o pagamento…";
+    try {
+      const resp = await fetch("/api/create-preference", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plano: planoId, email: p.email })
+      });
+      const dados = await resp.json().catch(() => ({}));
+      if (!resp.ok || !dados.init_point) throw new Error((dados && dados.erro) || "Pagamento indisponível.");
+      window.location.href = dados.init_point;
+    } catch (e) {
+      mostrarMsg("Não foi possível abrir o pagamento automático agora. Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta.");
+      b.disabled = false;
+      b.textContent = textoOriginal;
     }
   }));
 })();
@@ -1276,3 +1301,35 @@ $("#btn-limpar").addEventListener("click", () => {
 
 function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();
+
+// Volta do Mercado Pago: o checkout devolve para o site com
+// ?pagamento=aprovado (ou falhou/pendente). Quando aprovado, recarrega
+// a assinatura da conta — o webhook já deve ter liberado, mas pode
+// levar alguns segundos, então avisa o cliente e abre a tela de planos.
+(function retornoPagamento() {
+  let params;
+  try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
+  const status = params.get("pagamento");
+  if (!status) return;
+  try { window.history.replaceState({}, "", window.location.pathname); } catch (e) { /* mantém a URL */ }
+  const ao = window.OficinaAssinatura;
+  if (ao && ao.recarregar) ao.recarregar().catch(() => {});
+  // Dá um tempo para o webhook processar e confere de novo.
+  setTimeout(() => { if (ao && ao.recarregar) ao.recarregar().catch(() => {}); }, 5000);
+  if (status === "aprovado") {
+    setTimeout(() => {
+      abrirPlanos();
+      const msg = document.getElementById("planos-msg");
+      if (msg) {
+        msg.textContent = "Pagamento aprovado! Sua assinatura está sendo liberada e já deve aparecer no seu plano acima. Se ainda não aparecer em alguns segundos, feche e abra o app de novo.";
+        msg.classList.remove("hidden");
+      }
+    }, 800);
+  } else if (status === "falhou") {
+    setTimeout(() => {
+      abrirPlanos();
+      const msg = document.getElementById("planos-msg");
+      if (msg) { msg.textContent = "O pagamento não foi concluído. Você pode tentar assinar de novo quando quiser."; msg.classList.remove("hidden"); }
+    }, 800);
+  }
+})();
