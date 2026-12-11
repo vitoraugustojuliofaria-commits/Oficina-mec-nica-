@@ -593,7 +593,7 @@ function obterPlano() {
       if (c && typeof c === "object" && (c.plano === "premium" || c.plano === "gratuito")) return c;
     }
   } catch (e) { /* sem cache */ }
-  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null };
+  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null, assinaturaCriadoEm: null };
 }
 function formatarDataCurta(iso) {
   if (!iso) return "";
@@ -688,6 +688,38 @@ function planoBloqueiaEdicao() {
   alert(MSG_TESTE_ACABOU_APP);
   return true;
 }
+// Gráficos (comparativo do Financeiro e veículos por mês do Painel):
+// só quem assinou Trimestral (90 dias), Anual (1 ano) ou Vitalício.
+// Quem assinou só o Mensal (30 dias) não vê, porque usa por um mês só
+// e não tem mês anterior para comparar. Admin sempre vê. Modo local
+// (sem login) também vê, como hoje não há bloqueio sem conta.
+const MSG_GRAFICOS_PLANOS = "Os gráficos de comparação estão disponíveis nos planos Trimestral e Anual.";
+const DIA_MS = 24 * 60 * 60 * 1000;
+function planoTemGraficos() {
+  const p = obterPlano();
+  if (!p || p.plano === "local") return true;
+  if (p.isAdmin) return true;
+  if (p.plano !== "premium") return false;
+  if (!p.expiraEm) return true; // vitalício
+  if (p.assinaturaCriadoEm) {
+    const ini = new Date(p.assinaturaCriadoEm);
+    const fim = new Date(p.expiraEm);
+    if (!isNaN(ini) && !isNaN(fim)) return (fim - ini) >= 60 * DIA_MS;
+    return false;
+  }
+  // Estado em cache antigo, sem assinaturaCriadoEm: se faltarem mais
+  // de 60 dias para expirar, é Trimestral ou Anual.
+  const fim = new Date(p.expiraEm);
+  if (!isNaN(fim)) return (fim - Date.now()) > 60 * DIA_MS;
+  return false;
+}
+function htmlSemGraficos() {
+  return '<p class="muted">' + MSG_GRAFICOS_PLANOS + '</p><div class="form-actions"><button class="btn btn-primary" type="button" data-ver-planos>Ver planos</button></div>';
+}
+function ligarBotaoVerPlanos(raiz) {
+  if (!raiz) return;
+  raiz.querySelectorAll("[data-ver-planos]").forEach((b) => b.addEventListener("click", abrirPlanos));
+}
 function atualizarPlanoNaTela() {
   const p = obterPlano();
   const badge = document.getElementById("plano-badge");
@@ -715,7 +747,12 @@ function atualizarPlanoNaTela() {
     if (p.isAdmin) renderListaAssinaturas();
   }
 }
-window.addEventListener("plano-atualizado", atualizarPlanoNaTela);
+window.addEventListener("plano-atualizado", () => {
+  atualizarPlanoNaTela();
+  // O plano mudou: os gráficos aparecem ou somem conforme o plano.
+  renderGraficoVeiculos();
+  renderComparativoFinanceiro();
+});
 // Lista de assinaturas liberadas (só o administrador vê). Revogar apaga
 // o documento: a conta volta ao teste (ou ao somente leitura).
 async function renderListaAssinaturas() {
@@ -846,6 +883,12 @@ function renderGraficoVeiculos() {
   const el = $("#grafico-veiculos");
   const totalEl = $("#grafico-veiculos-total");
   if (!el) return;
+  if (!planoTemGraficos()) {
+    el.innerHTML = htmlSemGraficos();
+    ligarBotaoVerPlanos(el);
+    if (totalEl) totalEl.textContent = "";
+    return;
+  }
   const agora = new Date();
   const meses = [];
   for (let i = 5; i >= 0; i--) {
@@ -1362,6 +1405,12 @@ function renderComparativoFinanceiro() {
   const elVar = $("#comparativo-variacao");
   const elSub = $("#comparativo-subtitulo");
   if (!elGrafico && !elVar && !elSub) return;
+  if (!planoTemGraficos()) {
+    if (elSub) elSub.textContent = "";
+    if (elGrafico) { elGrafico.innerHTML = htmlSemGraficos(); ligarBotaoVerPlanos(elGrafico); }
+    if (elVar) elVar.innerHTML = "";
+    return;
+  }
   // O "mês atual" é o mês selecionado; sem seleção, é o mês de hoje.
   const mesAtual = financeMes || new Date().toISOString().slice(0, 7);
   const mesAnt = mesAnterior(mesAtual);

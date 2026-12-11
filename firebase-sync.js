@@ -31,7 +31,7 @@ const DIAS_TESTE = 14;
 const MSG_TESTE_ACABOU = "Seu período de teste acabou. Fale com a oficina para liberar sua assinatura.";
 
 function estadoPlanoLocal() {
-  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null, origem: "local", carregado: false };
+  return { plano: "local", somenteLeitura: false, isAdmin: false, email: "", expiraEm: null, testeAte: null, assinaturaCriadoEm: null, origem: "local", carregado: false };
 }
 function lerPlanoCache() {
   try {
@@ -194,7 +194,7 @@ if (!configurado) {
         const testeAteISO = testeAte && !isNaN(testeAte) ? testeAte.toISOString() : null;
         const base = { email, isAdmin: email === ADMIN_EMAIL, carregado: true, origem: "nuvem" };
         if (email === ADMIN_EMAIL) {
-          definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: null, testeAte: null });
+          definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: null, testeAte: null, assinaturaCriadoEm: null });
           return;
         }
         try {
@@ -205,12 +205,18 @@ if (!configurado) {
               const expira = d.expiraEm && typeof d.expiraEm.toDate === "function"
                 ? d.expiraEm.toDate() : (d.expiraEm ? new Date(d.expiraEm) : null);
               const expiraISO = expira && !isNaN(expira) ? expira.toISOString() : null;
+              // Data em que a assinatura foi liberada: junto com expiraEm
+              // define a duração do plano (30, 90 ou 365 dias) — usada
+              // para decidir quem vê os gráficos.
+              const criado = d.criadoEm && typeof d.criadoEm.toDate === "function"
+                ? d.criadoEm.toDate() : (d.criadoEm ? new Date(d.criadoEm) : null);
+              const assinaturaCriadoEm = criado && !isNaN(criado) ? criado.toISOString() : null;
               if (!expiraISO || new Date(expiraISO) > agora) {
-                definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: expiraISO, testeAte: null });
+                definirPlano({ ...base, plano: "premium", somenteLeitura: false, expiraEm: expiraISO, testeAte: null, assinaturaCriadoEm });
                 return;
               }
               // Assinatura vencida: somente leitura (o teste já passou há muito).
-              definirPlano({ ...base, plano: "gratuito", somenteLeitura: true, expiraEm: expiraISO, testeAte: testeAteISO });
+              definirPlano({ ...base, plano: "gratuito", somenteLeitura: true, expiraEm: expiraISO, testeAte: testeAteISO, assinaturaCriadoEm });
               return;
             }
           }
@@ -222,7 +228,7 @@ if (!configurado) {
           }
         }
         const emTeste = testeAte ? testeAte > agora : true;
-        definirPlano({ ...base, plano: "gratuito", somenteLeitura: !emTeste, expiraEm: null, testeAte: testeAteISO });
+        definirPlano({ ...base, plano: "gratuito", somenteLeitura: !emTeste, expiraEm: null, testeAte: testeAteISO, assinaturaCriadoEm: null });
       }
 
       // Funções do administrador (as regras do Firestore só deixam o
