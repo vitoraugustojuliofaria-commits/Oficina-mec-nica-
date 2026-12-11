@@ -1911,7 +1911,7 @@ $("#btn-cancelar-financeiro").addEventListener("click", () => { financeiroEditan
 $("#busca-financeiro").addEventListener("input", (e) => { buscaFinanceiro = e.target.value.trim(); renderFinanceiro(); });
 $("#filtro-tipo-financeiro").addEventListener("change", (e) => { filtroTipoFinanceiro = e.target.value; renderFinanceiro(); });
 $("#fin-mes").addEventListener("change", (e) => { financeMes = e.target.value || ""; renderFinanceiro(); });
-$("#btn-fin-mes-todos").addEventListener("click", () => { financeMes = ""; const m = $("#fin-mes"); if (m) m.value = ""; renderFinanceiro(); });
+$("#btn-fin-mes-todos").addEventListener("click", () => { financeMes = new Date().toISOString().slice(0, 7); const m = $("#fin-mes"); if (m) m.value = financeMes; renderFinanceiro(); });
 $("#form-financeiro").addEventListener("submit", (e) => {
   e.preventDefault();
   if (planoBloqueiaEdicao()) return;
