@@ -67,6 +67,8 @@ function load() {
         // Serviços antigos não têm vínculo: tratam como sem cliente/veículo.
         d.estetica.forEach((s) => { if (typeof s.clienteId !== "string") s.clienteId = ""; if (typeof s.veiculoId !== "string") s.veiculoId = ""; });
         if (!Array.isArray(d.esteticaOrdens)) d.esteticaOrdens = [];
+        if (!Array.isArray(d.financeiro)) d.financeiro = [];
+        d.financeiro.forEach((l) => normalizarFinanceiro(l));
         // Ordens de serviço: próprias, separadas das ordens da mecânica.
         d.esteticaOrdens.forEach((o) => normalizarEsteticaOrdem(o));
         if (!(Number(d.seqEstetica) > 0)) d.seqEstetica = 1;
@@ -75,7 +77,7 @@ function load() {
       }
     }
   } catch (e) { /* dados corrompidos: recomeça vazio */ }
-  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], seq: 1, seqEstetica: 1 };
+  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], financeiro: [], seq: 1, seqEstetica: 1 };
 }
 function save(data) {
   try {
@@ -468,7 +470,7 @@ async function compartilharPdfOrcamento(o, botao) {
 const CONFIG_KEY = "oficina-mecanica-config";
 const NOME_PADRAO = "Oficina Mecânica";
 const CORES_PADRAO = { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" };
-const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "fornecedores", "estetica", "configuracoes"];
+const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "fornecedores", "estetica", "financeiro", "configuracoes"];
 const ROTULOS_ABAS = {
   painel: "Painel",
   ordens: "Ordens de serviço",
@@ -476,6 +478,7 @@ const ROTULOS_ABAS = {
   clientes: "Clientes",
   fornecedores: "Fornecedores",
   estetica: "Estética e Funilaria",
+  financeiro: "Financeiro",
   configuracoes: "Configurações"
 };
 const PRESETS_CORES = {
@@ -1230,6 +1233,187 @@ function cnpjValido(valor) {
   return d === "" || d.length === 14;
 }
 
+// ---------- Financeiro (controle de gestão) ----------
+// Entradas e saídas (fluxo de caixa), contas a pagar/receber
+// (lançamentos pendentes) e lucro por ordem de serviço.
+const CATEGORIAS_FINANCEIRO = ["Serviço", "Peça", "Aluguel", "Salário", "Fornecedor", "Outro"];
+const FORMAS_PAGAMENTO = ["Pix", "Dinheiro", "Cartão", "Boleto", "Outro"];
+let buscaFinanceiro = "";
+let filtroTipoFinanceiro = "";
+let financeiroEditando = null;
+// Mês selecionado no formato AAAA-MM; vazio = todos os meses.
+let financeMes = new Date().toISOString().slice(0, 7);
+function normalizarFinanceiro(l) {
+  if (!l || typeof l !== "object") return l;
+  if (l.tipo !== "despesa") l.tipo = "receita";
+  if (typeof l.descricao !== "string") l.descricao = "";
+  if (!(Number(l.valor) > 0)) l.valor = 0;
+  if (typeof l.data !== "string") l.data = "";
+  if (typeof l.categoria !== "string" || !l.categoria) l.categoria = "Outro";
+  if (typeof l.forma !== "string" || !l.forma) l.forma = "Outro";
+  if (l.status !== "pendente") l.status = "pago";
+  if (typeof l.vencimento !== "string") l.vencimento = "";
+  if (typeof l.ordemId !== "string") l.ordemId = "";
+  if (l.ordemOrigem !== "estetica") l.ordemOrigem = "mecanica";
+  return l;
+}
+function hojeISO() { return new Date().toISOString().slice(0, 10); }
+function estaVencido(l) {
+  if (l.status === "pago") return false;
+  const v = l.vencimento || l.data || "";
+  return !!v && v < hojeISO();
+}
+function ordemFinanceiroLabel(l) {
+  if (!l.ordemId) return "";
+  if (l.ordemOrigem === "estetica") {
+    const o = (db.esteticaOrdens || []).find((x) => x.id === l.ordemId);
+    if (!o) return "";
+    return `Ordem de serviço #${o.numero} (Estética) — ${veiculoLabel(veiculoDe(o.veiculoId))}`;
+  }
+  const o = (db.ordens || []).find((x) => x.id === l.ordemId);
+  if (!o) return "";
+  return `OS #${o.numero} — ${veiculoLabel(veiculoDe(o.veiculoId))}`;
+}
+function preencherSelectOrdemFinanceiro(sel) {
+  if (!sel) return;
+  const atual = sel.value || "";
+  const mec = (db.ordens || []).map((o) => `<option value="mecanica:${o.id}">OS #${o.numero} — ${esc(veiculoLabel(veiculoDe(o.veiculoId)))} (Mecânica)</option>`).join("");
+  const est = (db.esteticaOrdens || []).map((o) => `<option value="estetica:${o.id}">Ordem de serviço #${o.numero} — ${esc(veiculoLabel(veiculoDe(o.veiculoId)))} (Estética)</option>`).join("");
+  sel.innerHTML = `<option value="">Sem ordem vinculada</option>` + mec + est;
+  sel.value = atual;
+}
+function despesasDaOrdem(ordemId) {
+  return (db.financeiro || [])
+    .filter((l) => l.tipo === "despesa" && l.ordemId === ordemId)
+    .reduce((s, l) => s + (Number(l.valor) || 0), 0);
+}
+function renderFinanceiro() {
+  const mesInput = $("#fin-mes");
+  if (mesInput && !mesInput.value && financeMes) mesInput.value = financeMes;
+  const mes = financeMes || "";
+  const noMes = (l) => !mes || (l.data || "").slice(0, 7) === mes;
+  const pagos = (db.financeiro || []).filter((l) => l.status === "pago" && noMes(l));
+  const entradas = pagos.filter((l) => l.tipo === "receita").reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  const saidas = pagos.filter((l) => l.tipo === "despesa").reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  const elE = $("#fin-entradas"), elS = $("#fin-saidas"), elSaldo = $("#fin-saldo");
+  if (elE) elE.textContent = brl(entradas);
+  if (elS) elS.textContent = brl(saidas);
+  if (elSaldo) elSaldo.textContent = brl(entradas - saidas);
+  const elMes = $("#fin-mes-label");
+  if (elMes) elMes.textContent = mes ? "Mês: " + mes.split("-").reverse().join("/") : "Todos os meses (só lançamentos pagos entram no saldo)";
+
+  // --- Lista de lançamentos (com busca e filtros) ---
+  const lista = $("#financeiro-list");
+  if (lista) {
+    const busca = buscaFinanceiro.toLowerCase();
+    const lanc = (db.financeiro || []).filter((l) =>
+      noMes(l)
+      && (!filtroTipoFinanceiro || l.tipo === filtroTipoFinanceiro)
+      && (!buscaFinanceiro
+        || (l.descricao || "").toLowerCase().includes(busca)
+        || (l.categoria || "").toLowerCase().includes(busca)));
+    if (!(db.financeiro || []).length) {
+      lista.innerHTML = '<div class="empty">Nenhum lançamento ainda. Registre o que entra e o que sai — pagamentos de clientes, peças, aluguel, salário e mais.</div>';
+    } else if (!lanc.length) {
+      lista.innerHTML = '<div class="empty">Nenhum lançamento para esse mês, tipo ou busca.</div>';
+    } else {
+      lista.innerHTML = lanc.map((l) => {
+        const ordem = ordemFinanceiroLabel(l);
+        return `<div class="card"><div class="item-head"><strong>${esc(l.descricao)}</strong><span class="${l.tipo === "receita" ? "badge" : "badge"}">${l.tipo === "receita" ? "+" : "−"} ${brl(Number(l.valor) || 0)}</span></div>
+          <p class="muted">${l.data || "—"} · ${esc(l.categoria)} · ${esc(l.forma)} · ${l.status === "pago" ? "Pago" : "Pendente"}${estaVencido(l) ? ' · <strong style="color:#b91c1c">Vencido</strong>' : ""}</p>
+          ${l.vencimento ? `<p class="muted">Vencimento: ${esc(l.vencimento)}</p>` : ""}
+          ${ordem ? `<p class="muted">${esc(ordem)}</p>` : ""}
+          <div class="form-actions">
+            ${l.status === "pendente" ? `<button class="btn btn-primary btn-small" data-pagar-financeiro="${l.id}" type="button">Marcar como ${l.tipo === "receita" ? "recebido" : "pago"}</button>` : ""}
+            <button class="btn btn-ghost btn-small" data-editar-financeiro="${l.id}" type="button">Editar</button>
+            <button class="btn btn-ghost btn-small" data-excluir-financeiro="${l.id}" type="button">Excluir</button>
+          </div></div>`;
+      }).join("");
+      lista.querySelectorAll("[data-pagar-financeiro]").forEach((b) => b.addEventListener("click", () => {
+        if (planoBloqueiaEdicao()) return;
+        const l = (db.financeiro || []).find((x) => x.id === b.dataset.pagarFinanceiro);
+        if (!l) return;
+        l.status = "pago";
+        save(db); renderAll();
+      }));
+      lista.querySelectorAll("[data-editar-financeiro]").forEach((b) => b.addEventListener("click", () => {
+        if (planoBloqueiaEdicao()) return;
+        const l = (db.financeiro || []).find((x) => x.id === b.dataset.editarFinanceiro);
+        if (!l) return;
+        financeiroEditando = l.id;
+        $("#fin-tipo").value = l.tipo;
+        $("#fin-descricao").value = l.descricao || "";
+        $("#fin-valor").value = l.valor ?? "";
+        $("#fin-data").value = l.data || "";
+        $("#fin-categoria").value = CATEGORIAS_FINANCEIRO.includes(l.categoria) ? l.categoria : "Outro";
+        $("#fin-forma").value = FORMAS_PAGAMENTO.includes(l.forma) ? l.forma : "Outro";
+        $("#fin-status").value = l.status;
+        $("#fin-vencimento").value = l.vencimento || "";
+        preencherSelectOrdemFinanceiro($("#fin-ordem"));
+        $("#fin-ordem").value = l.ordemId ? (l.ordemOrigem || "mecanica") + ":" + l.ordemId : "";
+        toggleForm("#form-financeiro", true);
+        $("#fin-descricao").focus();
+      }));
+      lista.querySelectorAll("[data-excluir-financeiro]").forEach((b) => b.addEventListener("click", () => {
+        if (planoBloqueiaEdicao()) return;
+        if (!confirm("Excluir este lançamento?")) return;
+        db.financeiro = (db.financeiro || []).filter((l) => l.id !== b.dataset.excluirFinanceiro);
+        save(db); renderAll();
+      }));
+    }
+  }
+
+  // --- Contas a pagar e a receber (lançamentos pendentes) ---
+  const aReceber = (db.financeiro || []).filter((l) => l.tipo === "receita" && l.status === "pendente");
+  const aPagar = (db.financeiro || []).filter((l) => l.tipo === "despesa" && l.status === "pendente");
+  const elAR = $("#contas-receber-total"), elAP = $("#contas-pagar-total");
+  if (elAR) elAR.textContent = brl(aReceber.reduce((s, l) => s + (Number(l.valor) || 0), 0));
+  if (elAP) elAP.textContent = brl(aPagar.reduce((s, l) => s + (Number(l.valor) || 0), 0));
+  const renderContas = (elId, itens, verbo) => {
+    const el = $(elId);
+    if (!el) return;
+    if (!itens.length) { el.innerHTML = '<div class="empty">Nada pendente.</div>'; return; }
+    el.innerHTML = itens.map((l) => `<div class="card"><div class="item-head"><strong>${esc(l.descricao)}</strong><span>${brl(Number(l.valor) || 0)}</span></div>
+      <p class="muted">${l.vencimento ? "Vencimento: " + esc(l.vencimento) : "Data: " + (l.data || "—")}${estaVencido(l) ? ' · <strong style="color:#b91c1c">Vencido</strong>' : ""}</p>
+      <div class="form-actions"><button class="btn btn-primary btn-small" data-pagar-financeiro="${l.id}" type="button">Marcar como ${verbo}</button></div></div>`).join("");
+    el.querySelectorAll("[data-pagar-financeiro]").forEach((b) => b.addEventListener("click", () => {
+      if (planoBloqueiaEdicao()) return;
+      const l = (db.financeiro || []).find((x) => x.id === b.dataset.pagarFinanceiro);
+      if (!l) return;
+      l.status = "pago";
+      save(db); renderAll();
+    }));
+  };
+  renderContas("#contas-receber-list", aReceber, "recebido");
+  renderContas("#contas-pagar-list", aPagar, "pago");
+
+  // --- Lucro por ordem ---
+  const elLucro = $("#lucro-list");
+  if (elLucro) {
+    const linhas = [];
+    (db.ordens || []).forEach((o) => {
+      const total = totais(o).total;
+      const desp = despesasDaOrdem(o.id);
+      linhas.push({ rotulo: `OS #${o.numero} (Mecânica)`, cliente: clienteNome(veiculoDe(o.veiculoId) ? veiculoDe(o.veiculoId).clienteId : ""), total, desp, lucro: total - desp, mesOrdem: (o.entregueEm || "").slice(0, 7) });
+    });
+    (db.esteticaOrdens || []).forEach((o) => {
+      const total = totaisEstetica(o).total;
+      const desp = despesasDaOrdem(o.id);
+      linhas.push({ rotulo: `Ordem de serviço #${o.numero} (Estética)`, cliente: clienteNome(o.clienteId || ""), total, desp, lucro: total - desp, mesOrdem: (o.data || "").slice(0, 7) });
+    });
+    const lucroMes = linhas.filter((r) => !mes || r.mesOrdem === mes).reduce((s, r) => s + r.lucro, 0);
+    const elLM = $("#lucro-mes-total");
+    if (elLM) elLM.textContent = brl(lucroMes);
+    if (!linhas.length) {
+      elLucro.innerHTML = '<div class="empty">Nenhuma ordem de serviço ainda. O lucro de cada ordem aparece aqui: total da ordem menos as despesas vinculadas a ela.</div>';
+    } else {
+      elLucro.innerHTML = linhas.map((r) => `<div class="card"><div class="item-head"><strong>${esc(r.rotulo)}</strong><span>Lucro: <strong>${brl(r.lucro)}</strong></span></div>
+        <p class="muted">${esc(r.cliente || "—")}</p>
+        <p class="muted">Total da ordem: ${brl(r.total)} · Despesas vinculadas: ${brl(r.desp)}</p></div>`).join("");
+    }
+  }
+}
+
 // ---------- Veículos ----------
 function preencherSelects() {
   $("#v-cliente").innerHTML = db.clientes.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
@@ -1649,6 +1833,54 @@ $("#form-os").addEventListener("submit", (e) => {
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 
+
+// ---------- Financeiro: eventos ----------
+$("#btn-novo-financeiro").addEventListener("click", () => {
+  if (planoBloqueiaEdicao()) return;
+  financeiroEditando = null;
+  const f = $("#form-financeiro");
+  f.reset();
+  $("#fin-data").value = hojeISO();
+  preencherSelectOrdemFinanceiro($("#fin-ordem"));
+  toggleForm("#form-financeiro", true);
+});
+$("#btn-cancelar-financeiro").addEventListener("click", () => { financeiroEditando = null; toggleForm("#form-financeiro", false); });
+$("#busca-financeiro").addEventListener("input", (e) => { buscaFinanceiro = e.target.value.trim(); renderFinanceiro(); });
+$("#filtro-tipo-financeiro").addEventListener("change", (e) => { filtroTipoFinanceiro = e.target.value; renderFinanceiro(); });
+$("#fin-mes").addEventListener("change", (e) => { financeMes = e.target.value || ""; renderFinanceiro(); });
+$("#btn-fin-mes-todos").addEventListener("click", () => { financeMes = ""; const m = $("#fin-mes"); if (m) m.value = ""; renderFinanceiro(); });
+$("#form-financeiro").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
+  const descricao = $("#fin-descricao").value.trim();
+  const valor = Number($("#fin-valor").value);
+  if (!descricao) { alert("Descreva o lançamento (ex.: pagamento do cliente, aluguel)."); return; }
+  if (!(valor > 0)) { alert("Informe um valor maior que zero."); return; }
+  const ordemSel = $("#fin-ordem").value || "";
+  const partes = ordemSel.split(":");
+  const dados = {
+    tipo: $("#fin-tipo").value === "despesa" ? "despesa" : "receita",
+    descricao,
+    valor,
+    data: $("#fin-data").value || hojeISO(),
+    categoria: $("#fin-categoria").value,
+    forma: $("#fin-forma").value,
+    status: $("#fin-status").value === "pendente" ? "pendente" : "pago",
+    vencimento: $("#fin-vencimento").value || "",
+    ordemId: partes.length === 2 ? partes[1] : "",
+    ordemOrigem: partes.length === 2 ? partes[0] : "mecanica"
+  };
+  if (financeiroEditando) {
+    const l = (db.financeiro || []).find((x) => x.id === financeiroEditando);
+    if (l) Object.assign(l, dados);
+    financeiroEditando = null;
+  } else {
+    if (!Array.isArray(db.financeiro)) db.financeiro = [];
+    db.financeiro.push({ id: uid(), ...dados });
+  }
+  save(db); e.target.reset(); toggleForm("#form-financeiro", false); renderAll();
+});
+
 // ---------- Limpar ----------
 $("#btn-limpar").addEventListener("click", () => {
   if (planoBloqueiaEdicao()) return;
@@ -1656,7 +1888,7 @@ $("#btn-limpar").addEventListener("click", () => {
   if (!confirm(naNuvem
     ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
     : "Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
-  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], seq: 1, seqEstetica: 1 };
+  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], financeiro: [], seq: 1, seqEstetica: 1 };
   ordemAberta = null;
   esteticaOrdemAberta = null;
   save(db); renderAll();
@@ -1808,7 +2040,7 @@ $("#btn-limpar").addEventListener("click", () => {
   renderOrdemAbas();
 })();
 
-function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderEstetica(); renderEsteticaOrdens(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
+function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderEstetica(); renderEsteticaOrdens(); renderFinanceiro(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();
 
 // Volta do pagamento (InfinitePay): o checkout devolve para o site

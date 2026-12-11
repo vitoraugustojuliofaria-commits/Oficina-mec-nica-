@@ -44,6 +44,7 @@
   <button class="tab" data-tab="clientes" type="button">Clientes</button>
   <button class="tab" data-tab="fornecedores" type="button">Fornecedores</button>
   <button class="tab" data-tab="estetica" type="button">Estética e Funilaria</button>
+  <button class="tab" data-tab="financeiro" type="button">Financeiro</button>
   <button class="tab" data-tab="configuracoes" type="button">Configurações</button>
 </nav>
 
@@ -327,6 +328,122 @@
     </form>
     <div id="estetica-ordens-list" class="list"></div>
     <div id="estetica-ordem-detalhe"></div>
+  </section>
+
+  <!-- FINANCEIRO -->
+  <section id="tab-financeiro" class="panel">
+    <h2>Financeiro</h2>
+    <div class="cards">
+      <div class="stat"><span class="stat-label">Entradas no mês</span><strong id="fin-entradas">R$ 0,00</strong></div>
+      <div class="stat"><span class="stat-label">Saídas no mês</span><strong id="fin-saidas">R$ 0,00</strong></div>
+      <div class="stat highlight"><span class="stat-label">Saldo no mês</span><strong id="fin-saldo">R$ 0,00</strong></div>
+    </div>
+    <div class="card">
+      <div class="row">
+        <label>Mês
+          <input type="month" id="fin-mes">
+        </label>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" id="btn-fin-mes-todos" type="button">Ver todos os meses</button>
+        <span class="muted" id="fin-mes-label"></span>
+      </div>
+      <p class="muted" style="margin:0">O saldo conta só os lançamentos já pagos/recebidos do mês.</p>
+    </div>
+    <div class="section-head" style="margin-top:20px">
+      <h2>Entradas e saídas</h2>
+      <button class="btn btn-primary" id="btn-novo-financeiro" type="button">+ Novo lançamento</button>
+    </div>
+    <form id="form-financeiro" class="card form hidden">
+      <h3>Novo lançamento</h3>
+      <div class="row">
+        <label>Tipo
+          <select id="fin-tipo">
+            <option value="receita">Receita (entrada)</option>
+            <option value="despesa">Despesa (saída)</option>
+          </select>
+        </label>
+        <label>Descrição
+          <input type="text" id="fin-descricao" required placeholder="Ex.: pagamento do cliente, aluguel, peças">
+        </label>
+      </div>
+      <div class="row">
+        <label>Valor (R$)
+          <input type="number" id="fin-valor" min="0.01" step="0.01" required placeholder="Ex.: 150.00">
+        </label>
+        <label>Data
+          <input type="date" id="fin-data" required>
+        </label>
+      </div>
+      <div class="row">
+        <label>Categoria
+          <select id="fin-categoria">
+            <option value="Serviço">Serviço</option>
+            <option value="Peça">Peça</option>
+            <option value="Aluguel">Aluguel</option>
+            <option value="Salário">Salário</option>
+            <option value="Fornecedor">Fornecedor</option>
+            <option value="Outro">Outro</option>
+          </select>
+        </label>
+        <label>Forma de pagamento
+          <select id="fin-forma">
+            <option value="Pix">Pix</option>
+            <option value="Dinheiro">Dinheiro</option>
+            <option value="Cartão">Cartão</option>
+            <option value="Boleto">Boleto</option>
+            <option value="Outro">Outro</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Status
+          <select id="fin-status">
+            <option value="pago">Pago / Recebido</option>
+            <option value="pendente">Pendente</option>
+          </select>
+        </label>
+        <label>Vencimento (opcional, para pendentes)
+          <input type="date" id="fin-vencimento">
+        </label>
+      </div>
+      <label>Ordem vinculada (opcional)
+        <select id="fin-ordem"></select>
+      </label>
+      <p class="muted" style="margin:0">Vincular uma despesa a uma ordem faz ela entrar no lucro daquela ordem.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar lançamento</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-financeiro">Cancelar</button>
+      </div>
+    </form>
+    <div class="card">
+      <div class="row">
+        <label>Buscar lançamento
+          <input type="search" id="busca-financeiro" placeholder="Digite a descrição ou categoria...">
+        </label>
+        <label>Tipo
+          <select id="filtro-tipo-financeiro">
+            <option value="">Todos</option>
+            <option value="receita">Receitas</option>
+            <option value="despesa">Despesas</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div id="financeiro-list" class="list"></div>
+
+    <h2 style="margin-top:20px">Contas a receber</h2>
+    <p>Total a receber: <strong id="contas-receber-total">R$ 0,00</strong></p>
+    <div id="contas-receber-list" class="list"></div>
+
+    <h2 style="margin-top:20px">Contas a pagar</h2>
+    <p>Total a pagar: <strong id="contas-pagar-total">R$ 0,00</strong></p>
+    <div id="contas-pagar-list" class="list"></div>
+
+    <h2 style="margin-top:20px">Lucro por ordem</h2>
+    <p>Lucro do mês: <strong id="lucro-mes-total">R$ 0,00</strong></p>
+    <p class="muted" style="margin:0">Lucro = total da ordem menos as despesas vinculadas a ela.</p>
+    <div id="lucro-list" class="list"></div>
   </section>
 
   <!-- CONFIGURAÇÕES -->

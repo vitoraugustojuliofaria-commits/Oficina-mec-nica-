@@ -5,7 +5,7 @@
 // Sem configuração, o app continua só no modo local e nada quebra.
 //
 // Dados na nuvem: um documento por usuário em users/{uid}/data, com o
-// mesmo formato do localStorage ({ clientes, veiculos, ordens, fornecedores, estetica, esteticaOrdens, seq, seqEstetica }).
+// mesmo formato do localStorage ({ clientes, veiculos, ordens, fornecedores, estetica, esteticaOrdens, financeiro, seq, seqEstetica }).
 // O nome da oficina, as cores e a ordem das abas continuam só neste
 // navegador (localStorage "oficina-mecanica-config").
 
@@ -93,10 +93,10 @@ function traduzirErroAuth(e) {
 }
 
 function dadosVazios(d) {
-  return !d || ((!d.clientes || d.clientes.length === 0) && (!d.veiculos || d.veiculos.length === 0) && (!d.ordens || d.ordens.length === 0) && (!d.fornecedores || d.fornecedores.length === 0) && (!d.estetica || d.estetica.length === 0) && (!d.esteticaOrdens || d.esteticaOrdens.length === 0));
+  return !d || ((!d.clientes || d.clientes.length === 0) && (!d.veiculos || d.veiculos.length === 0) && (!d.ordens || d.ordens.length === 0) && (!d.fornecedores || d.fornecedores.length === 0) && (!d.estetica || d.estetica.length === 0) && (!d.esteticaOrdens || d.esteticaOrdens.length === 0) && (!d.financeiro || d.financeiro.length === 0));
 }
 function normalizarDados(d) {
-  const base = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], seq: 1, seqEstetica: 1 };
+  const base = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], financeiro: [], seq: 1, seqEstetica: 1 };
   if (!d || typeof d !== "object") return base;
   return {
     clientes: Array.isArray(d.clientes) ? d.clientes : [],
@@ -105,6 +105,7 @@ function normalizarDados(d) {
     fornecedores: Array.isArray(d.fornecedores) ? d.fornecedores : [],
     estetica: Array.isArray(d.estetica) ? d.estetica : [],
     esteticaOrdens: Array.isArray(d.esteticaOrdens) ? d.esteticaOrdens : [],
+    financeiro: Array.isArray(d.financeiro) ? d.financeiro : [],
     seq: Number(d.seq) > 0 ? Number(d.seq) : 1,
     seqEstetica: Number(d.seqEstetica) > 0 ? Number(d.seqEstetica) : 1
   };
