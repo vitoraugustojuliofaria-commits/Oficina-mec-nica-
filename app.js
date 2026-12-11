@@ -564,8 +564,8 @@ function textoPlano(p) {
 // ---------- Preços dos planos ----------
 // Mensal R$ 30 · Trimestral R$ 81 (3×30 = 90, −10% = economiza R$ 9)
 // Anual R$ 288 (12×30 = 360, −20% = economiza R$ 72).
-// Não há pagamento dentro do app: a assinatura é liberada pelo dono
-// da oficina após o pagamento ser combinado com ele.
+// O pagamento é feito no Mercado Pago ou na Stripe, pelo checkout de
+// cada um; a assinatura é liberada automaticamente pelo webhook.
 const PLANOS = {
   mensal: { nome: "Mensal", total: 30, porMes: 30, duracao: "30 dias", desconto: 0, economia: 0, semDesconto: 30 },
   trimestral: { nome: "Trimestral", total: 81, porMes: 27, duracao: "90 dias", desconto: 10, economia: 9, semDesconto: 90 },
@@ -589,13 +589,16 @@ function abrirPlanos() {
     const dlg = document.getElementById("dialog-planos");
     if (dlg) dlg.close();
   });
-  // Assinar: cria o pagamento no Mercado Pago (Checkout Pro) pelo
-  // backend /api/create-preference e leva o cliente para pagar lá.
-  // Precisa estar logado, porque a assinatura é liberada no e-mail da
-  // conta. Se o pagamento automático ainda não estiver configurado no
-  // servidor, mostra a mensagem de falar com a oficina (nada quebra).
+  // Assinar: cria o pagamento pelo backend e leva o cliente para pagar lá.
+  // Cada plano tem dois botões: Mercado Pago (/api/create-preference,
+  // devolve init_point) e Stripe (/api/create-stripe-checkout, devolve
+  // url). Precisa estar logado, porque a assinatura é liberada no
+  // e-mail da conta. Se o pagamento automático ainda não estiver
+  // configurado no servidor, mostra a mensagem de falar com a oficina
+  // (nada quebra).
   document.querySelectorAll("[data-assinar-plano]").forEach((b) => b.addEventListener("click", async () => {
     const planoId = b.dataset.assinarPlano;
+    const metodo = b.dataset.metodo || "mercadopago";
     const plano = PLANOS[planoId];
     if (!plano) return;
     const msg = document.getElementById("planos-msg");
@@ -609,14 +612,15 @@ function abrirPlanos() {
     const textoOriginal = b.textContent;
     b.textContent = "Abrindo o pagamento…";
     try {
-      const resp = await fetch("/api/create-preference", {
+      const resp = await fetch(metodo === "stripe" ? "/api/create-stripe-checkout" : "/api/create-preference", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plano: planoId, email: p.email })
       });
       const dados = await resp.json().catch(() => ({}));
-      if (!resp.ok || !dados.init_point) throw new Error((dados && dados.erro) || "Pagamento indisponível.");
-      window.location.href = dados.init_point;
+      const linkPagamento = dados.init_point || dados.url;
+      if (!resp.ok || !linkPagamento) throw new Error((dados && dados.erro) || "Pagamento indisponível.");
+      window.location.href = linkPagamento;
     } catch (e) {
       mostrarMsg("Não foi possível abrir o pagamento automático agora. Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta.");
       b.disabled = false;
@@ -1302,10 +1306,10 @@ $("#btn-limpar").addEventListener("click", () => {
 function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();
 
-// Volta do Mercado Pago: o checkout devolve para o site com
-// ?pagamento=aprovado (ou falhou/pendente). Quando aprovado, recarrega
-// a assinatura da conta — o webhook já deve ter liberado, mas pode
-// levar alguns segundos, então avisa o cliente e abre a tela de planos.
+// Volta do pagamento (Mercado Pago ou Stripe): o checkout devolve para
+// o site com ?pagamento=aprovado (ou falhou/pendente). Quando aprovado,
+// recarrega a assinatura da conta — o webhook já deve ter liberado, mas
+// pode levar alguns segundos, então avisa o cliente e abre a tela de planos.
 (function retornoPagamento() {
   let params;
   try { params = new URLSearchParams(window.location.search); } catch (e) { return; }

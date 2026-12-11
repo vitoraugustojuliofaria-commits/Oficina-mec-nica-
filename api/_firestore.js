@@ -48,7 +48,9 @@ async function obterTokenAcesso(conta) {
 
 // Grava (cria ou substitui) o documento assinaturas/<email> com o plano
 // Premium até a data de expiração. dias = 30, 90 ou 365.
-async function escreverAssinatura(email, dias) {
+// liberadoPor registra quem liberou: "mercadopago", "stripe" ou "admin".
+async function escreverAssinatura(email, dias, liberadoPor) {
+  const origem = liberadoPor || "mercadopago";
   const conta = lerContaServico();
   const token = await obterTokenAcesso(conta);
   const emailNormalizado = String(email || "").trim().toLowerCase();
@@ -66,7 +68,7 @@ async function escreverAssinatura(email, dias) {
         email: { stringValue: emailNormalizado },
         plano: { stringValue: "premium" },
         expiraEm: { timestampValue: expira.toISOString() },
-        liberadoPor: { stringValue: "mercadopago" },
+        liberadoPor: { stringValue: origem },
         criadoEm: { timestampValue: new Date().toISOString() }
       }
     })
