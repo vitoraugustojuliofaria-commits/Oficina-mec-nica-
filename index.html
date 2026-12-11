@@ -285,6 +285,35 @@
       </label>
     </div>
     <div id="estetica-list" class="list"></div>
+
+    <div class="section-head" style="margin-top:20px">
+      <h2>Ordens de estética</h2>
+      <button class="btn btn-primary" id="btn-nova-estetica-ordem" type="button">+ Nova ordem de estética</button>
+    </div>
+    <p class="muted">As ordens de estética são só da estética / funilaria e pintura — separadas das ordens de serviço da mecânica e do Painel.</p>
+    <form id="form-estetica-ordem" class="card form hidden">
+      <h3>Nova ordem de estética</h3>
+      <div class="row">
+        <label>Cliente
+          <select id="eo-cliente" required></select>
+        </label>
+        <label>Veículo
+          <select id="eo-veiculo" required></select>
+        </label>
+      </div>
+      <h4>Serviços do catálogo</h4>
+      <div id="estetica-ordem-servicos"></div>
+      <p>Total: <strong id="eo-total">R$ 0,00</strong></p>
+      <label>Observações (opcional)
+        <textarea id="eo-obs" rows="2" placeholder="Ex.: cliente pediu atenção no capô..."></textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Abrir ordem de estética</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-estetica-ordem">Cancelar</button>
+      </div>
+    </form>
+    <div id="estetica-ordens-list" class="list"></div>
+    <div id="estetica-ordem-detalhe"></div>
   </section>
 
   <!-- CONFIGURAÇÕES -->
@@ -392,15 +421,15 @@
 </dialog>
 <div id="print-area" class="print-area" aria-hidden="true"></div>
 
-<dialog id="dialog-estetica-ordem" class="dialog-nome">
-  <h3 id="estetica-ordem-titulo">Adicionar ao orçamento</h3>
-  <label>Ordem de serviço
-    <select id="estetica-ordem-select"></select>
+<dialog id="dialog-estetica-usar" class="dialog-nome">
+  <h3 id="estetica-usar-titulo">Usar na ordem de estética</h3>
+  <label>Ordem de estética
+    <select id="estetica-usar-select"></select>
   </label>
-  <p class="muted">O serviço entra no orçamento como item tipo Serviço, com quantidade 1 e o preço cadastrado. O total da ordem é recalculado na hora.</p>
+  <p class="muted">O serviço entra numa ordem de estética — nunca na ordem de serviço da mecânica. Escolha “Nova ordem de estética” para abrir uma ordem já com esse serviço incluído.</p>
   <div class="form-actions">
-    <button class="btn btn-primary" id="btn-confirmar-estetica-ordem" type="button">Adicionar ao orçamento</button>
-    <button class="btn btn-ghost" id="btn-cancelar-estetica-ordem" type="button">Cancelar</button>
+    <button class="btn btn-primary" id="btn-confirmar-estetica-usar" type="button">Usar na ordem</button>
+    <button class="btn btn-ghost" id="btn-cancelar-estetica-usar" type="button">Cancelar</button>
   </div>
 </dialog>
 <dialog id="dialog-planos" class="dialog-nome dialog-planos">

@@ -9,6 +9,33 @@ const STATUS = {
   "entregue": "Entregue",
   "cancelado": "Cancelado"
 };
+// Status das ordens de estética — separadas das ordens da mecânica.
+const STATUS_ESTETICA = {
+  "aguardando": "Aguardando",
+  "em-andamento": "Em andamento",
+  "pronto": "Pronto",
+  "entregue": "Entregue",
+  "cancelado": "Cancelado"
+};
+function normalizarEsteticaOrdem(o) {
+  if (!o || typeof o !== "object") return o;
+  if (!Array.isArray(o.servicos)) o.servicos = [];
+  o.servicos.forEach((s) => {
+    if (typeof s.nome !== "string") s.nome = "";
+    if (typeof s.categoria !== "string") s.categoria = "";
+    if (!(Number(s.preco) >= 0)) s.preco = 0;
+    if (!(Number(s.qtd) > 0)) s.qtd = 1;
+  });
+  if (!STATUS_ESTETICA[o.status]) o.status = "aguardando";
+  if (typeof o.clienteId !== "string") o.clienteId = "";
+  if (typeof o.veiculoId !== "string") o.veiculoId = "";
+  if (typeof o.obs !== "string") o.obs = "";
+  if (typeof o.data !== "string") o.data = "";
+  return o;
+}
+function totalEstetica(o) {
+  return (o.servicos || []).reduce((s, it) => s + (Number(it.qtd) || 0) * (Number(it.preco) || 0), 0);
+}
 
 function load() {
   try {
@@ -23,12 +50,16 @@ function load() {
         if (!Array.isArray(d.estetica)) d.estetica = [];
         // Serviços antigos não têm vínculo: tratam como sem cliente/veículo.
         d.estetica.forEach((s) => { if (typeof s.clienteId !== "string") s.clienteId = ""; if (typeof s.veiculoId !== "string") s.veiculoId = ""; });
+        if (!Array.isArray(d.esteticaOrdens)) d.esteticaOrdens = [];
+        // Ordens de estética: próprias, separadas das ordens da mecânica.
+        d.esteticaOrdens.forEach((o) => normalizarEsteticaOrdem(o));
+        if (!(Number(d.seqEstetica) > 0)) d.seqEstetica = 1;
         if (!(Number(d.seq) > 0)) d.seq = 1;
         return d;
       }
     }
   } catch (e) { /* dados corrompidos: recomeça vazio */ }
-  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], seq: 1 };
+  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], seq: 1, seqEstetica: 1 };
 }
 function save(data) {
   try {
@@ -798,6 +829,7 @@ function renderClientes() {
     db.clientes = db.clientes.filter((c) => c.id !== id);
     db.veiculos = db.veiculos.filter((v) => v.clienteId !== id);
     db.ordens = db.ordens.filter((o) => !vids.includes(o.veiculoId));
+    db.esteticaOrdens = (db.esteticaOrdens || []).filter((o) => !vids.includes(o.veiculoId));
     // O vínculo do cliente nos serviços de estética é limpo, sem apagar o serviço.
     (db.estetica || []).forEach((s) => { if (s.clienteId === id) { s.clienteId = ""; s.veiculoId = ""; } });
     save(db); renderAll();
@@ -858,7 +890,11 @@ function renderFornecedores() {
 const CATEGORIAS_ESTETICA = ["Estética Automotiva", "Funilaria", "Pintura"];
 let buscaEstetica = "";
 let esteticaEditando = null;
-let esteticaParaOrcamento = null;
+let esteticaOrdemAberta = null;
+let esteticaUsarServico = null;
+// Serviços pré-selecionados no formulário de nova ordem de estética
+// (quando vem do botão "Usar na ordem" de um serviço do catálogo).
+let esteticaOrdemServicos = [];
 function formatarDuracao(min) {
   const m = Number(min) || 0;
   if (m <= 0) return "—";
@@ -890,7 +926,7 @@ function renderEstetica() {
     || (s.nome || "").toLowerCase().includes(busca)
     || clienteNome(s.clienteId || "").toLowerCase().includes(busca));
   if (!(db.estetica || []).length) {
-    lista.innerHTML = '<div class="empty">Nenhum serviço de estética, funilaria ou pintura cadastrado ainda. Cadastre os serviços que a oficina oferece — depois é só adicionar ao orçamento da ordem.</div>';
+    lista.innerHTML = '<div class="empty">Nenhum serviço de estética, funilaria ou pintura cadastrado ainda. Cadastre os serviços que você oferece — depois é só usar na ordem de estética do cliente.</div>';
     return;
   }
   if (!servicos.length) {
@@ -908,7 +944,7 @@ function renderEstetica() {
       <p class="muted">${vinculo}</p>
       ${s.descricao ? `<p class="muted">${esc(s.descricao)}</p>` : ""}
       <div class="form-actions">
-        <button class="btn btn-primary btn-small" data-adicionar-orcamento="${s.id}" type="button">Adicionar ao orçamento</button>
+        <button class="btn btn-primary btn-small" data-usar-ordem="${s.id}" type="button">Usar na ordem</button>
         <button class="btn btn-ghost btn-small" data-editar-estetica="${s.id}" type="button">Editar</button>
         <button class="btn btn-ghost btn-small" data-excluir-estetica="${s.id}" type="button">Excluir</button>
       </div></div>`;
@@ -930,41 +966,192 @@ function renderEstetica() {
   lista.querySelectorAll("[data-excluir-estetica]").forEach((b) => b.addEventListener("click", () => {
     if (planoBloqueiaEdicao()) return;
     const s = (db.estetica || []).find((x) => x.id === b.dataset.excluirEstetica);
-    if (!confirm("Excluir o serviço \"" + (s ? s.nome : "") + "\"? Ele não poderá mais ser adicionado a orçamentos (os itens já adicionados em ordens não mudam).")) return;
+    if (!confirm("Excluir o serviço \"" + (s ? s.nome : "") + "\"? Ele não poderá mais ser usado em ordens de estética (os serviços já incluídos em ordens não mudam).")) return;
     db.estetica = (db.estetica || []).filter((x) => x.id !== b.dataset.excluirEstetica);
     save(db); renderAll();
   }));
-  lista.querySelectorAll("[data-adicionar-orcamento]").forEach((b) => b.addEventListener("click", () => {
-    abrirAdicionarAoOrcamento(b.dataset.adicionarOrcamento);
+  lista.querySelectorAll("[data-usar-ordem]").forEach((b) => b.addEventListener("click", () => {
+    abrirUsarNaOrdem(b.dataset.usarOrdem);
   }));
 }
-// Abre o seletor de ordem para adicionar o serviço ao orçamento.
-function abrirAdicionarAoOrcamento(servicoId) {
+// ---------- Ordens de estética (próprias, separadas da mecânica) ----------
+// Uma estética / funilaria e pintura usa o site do mesmo jeito que uma
+// oficina: com as PRÓPRIAS ordens. Os serviços do catálogo nunca entram
+// na ordem de serviço da mecânica nem no Painel dela.
+// Abre o seletor para usar o serviço: numa ordem de estética aberta
+// ou numa nova ordem de estética já com ele incluído.
+function abrirUsarNaOrdem(servicoId) {
   if (planoBloqueiaEdicao()) return;
   const s = (db.estetica || []).find((x) => x.id === servicoId);
   if (!s) return;
-  let abertas = db.ordens.filter((o) => ["aguardando", "em-servico", "aguardando-peca", "pronto"].includes(o.status));
-  // Serviço vinculado a um cliente: só as ordens abertas daquele cliente.
-  if (s.clienteId) {
-    abertas = abertas.filter((o) => { const v = veiculoDe(o.veiculoId); return v && v.clienteId === s.clienteId; });
-    if (!abertas.length) { alert("Não há ordem aberta para " + clienteNome(s.clienteId) + ". Abra uma ordem de serviço para esse cliente primeiro."); irPara("ordens"); return; }
-  }
-  if (!abertas.length) { alert("Não há ordem aberta. Abra uma ordem de serviço primeiro."); irPara("ordens"); return; }
-  // Se o serviço tem veículo vinculado, a ordem dele vem primeiro e já selecionada.
-  if (s.veiculoId) abertas.sort((a, b) => (a.veiculoId === s.veiculoId ? 0 : 1) - (b.veiculoId === s.veiculoId ? 0 : 1));
-  esteticaParaOrcamento = s.id;
-  const sel = $("#estetica-ordem-select");
+  esteticaUsarServico = s.id;
+  const abertas = (db.esteticaOrdens || []).filter((o) => ["aguardando", "em-andamento", "pronto"].includes(o.status));
+  const sel = $("#estetica-usar-select");
   if (sel) {
-    sel.innerHTML = abertas.map((o) => {
+    sel.innerHTML = `<option value="">Nova ordem de estética</option>` + abertas.map((o) => {
       const v = veiculoDe(o.veiculoId);
-      return `<option value="${o.id}">OS #${o.numero} — ${veiculoLabel(v)}</option>`;
+      return `<option value="${o.id}">Ordem #${o.numero} — ${veiculoLabel(v)} (${esc(clienteNome(o.clienteId || (v ? v.clienteId : "")))})</option>`;
     }).join("");
-    if (s.veiculoId) { const preferida = abertas.find((o) => o.veiculoId === s.veiculoId); if (preferida) sel.value = preferida.id; }
   }
-  const titulo = $("#estetica-ordem-titulo");
-  if (titulo) titulo.textContent = "Adicionar \"" + s.nome + "\" (" + brl(Number(s.preco) || 0) + ") ao orçamento de qual ordem?";
-  const dlg = document.getElementById("dialog-estetica-ordem");
+  const titulo = $("#estetica-usar-titulo");
+  if (titulo) titulo.textContent = "Usar \"" + s.nome + "\" (" + brl(Number(s.preco) || 0) + ") em qual ordem de estética?";
+  const dlg = document.getElementById("dialog-estetica-usar");
   if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+}
+// Preenche os seletores de cliente e veículo do formulário de ordem de estética.
+function preencherSelectsEsteticaOrdem(clienteId, veiculoId) {
+  const selC = $("#eo-cliente"), selV = $("#eo-veiculo");
+  if (!selC || !selV) return;
+  const cid = clienteId || "";
+  selC.innerHTML = db.clientes.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
+  selC.value = cid;
+  const veiculos = cid ? db.veiculos.filter((v) => v.clienteId === cid) : [];
+  selV.innerHTML = veiculos.length
+    ? veiculos.map((v) => `<option value="${v.id}">${veiculoLabel(v)}</option>`).join("")
+    : `<option value="">${cid ? "Este cliente não tem veículo cadastrado" : "Escolha um cliente primeiro"}</option>`;
+  selV.value = veiculoId || "";
+  selV.disabled = !veiculos.length;
+}
+// Lista de serviços do catálogo com checkbox no formulário de ordem.
+function renderEsteticaOrdemServicos() {
+  const el = $("#estetica-ordem-servicos");
+  if (!el) return;
+  const servicos = db.estetica || [];
+  if (!servicos.length) {
+    el.innerHTML = '<p class="muted">Nenhum serviço cadastrado ainda. Cadastre um serviço no catálogo acima primeiro.</p>';
+  } else {
+    el.innerHTML = servicos.map((s) => `<label class="check-linha"><input type="checkbox" data-servico-ordem="${s.id}" ${esteticaOrdemServicos.includes(s.id) ? "checked" : ""}> ${esc(s.nome)} <span class="muted">· ${esc(s.categoria || "")} · ${brl(Number(s.preco) || 0)}</span></label>`).join("");
+    el.querySelectorAll("[data-servico-ordem]").forEach((cb) => cb.addEventListener("change", () => {
+      esteticaOrdemServicos = [...el.querySelectorAll("[data-servico-ordem]:checked")].map((x) => x.dataset.servicoOrdem);
+      atualizarTotalEsteticaOrdem();
+    }));
+  }
+  atualizarTotalEsteticaOrdem();
+}
+function atualizarTotalEsteticaOrdem() {
+  const el = $("#eo-total");
+  if (!el) return;
+  const total = esteticaOrdemServicos.reduce((s, id) => {
+    const sv = (db.estetica || []).find((x) => x.id === id);
+    return s + (sv ? Number(sv.preco) || 0 : 0);
+  }, 0);
+  el.textContent = brl(total);
+}
+function renderEsteticaOrdens() {
+  const lista = $("#estetica-ordens-list");
+  if (!lista) return;
+  const ordens = [...(db.esteticaOrdens || [])].sort((a, b) => b.numero - a.numero);
+  if (!ordens.length) {
+    lista.innerHTML = '<div class="empty">Nenhuma ordem de estética ainda. Toque em “+ Nova ordem de estética” e escolha os serviços do catálogo.</div>';
+  } else {
+    lista.innerHTML = ordens.map((o) => {
+      const v = veiculoDe(o.veiculoId);
+      return `<div class="card"><div class="item-head"><strong>Ordem #${o.numero} — ${veiculoLabel(v)}</strong><span class="badge ${o.status}">${STATUS_ESTETICA[o.status] || o.status}</span></div>
+        <p>${esc(clienteNome(o.clienteId || (v ? v.clienteId : "")))} · ${(o.servicos || []).length} serviço(s)</p>
+        <p class="muted">Total: <strong>${brl(totalEstetica(o))}</strong>${o.data ? ` · ${new Date(o.data).toLocaleDateString("pt-BR")}` : ""}</p>
+        <div class="form-actions">
+          <button class="btn btn-primary btn-small" data-abrir-estetica-ordem="${o.id}" type="button">Abrir</button>
+          <button class="btn btn-ghost btn-small" data-excluir-estetica-ordem="${o.id}" type="button">Excluir</button>
+        </div></div>`;
+    }).join("");
+    lista.querySelectorAll("[data-abrir-estetica-ordem]").forEach((b) => b.addEventListener("click", () => { esteticaOrdemAberta = b.dataset.abrirEsteticaOrdem; renderDetalheEstetica(); }));
+    lista.querySelectorAll("[data-excluir-estetica-ordem]").forEach((b) => b.addEventListener("click", () => {
+      if (planoBloqueiaEdicao()) return;
+      if (!confirm("Excluir esta ordem de estética?")) return;
+      db.esteticaOrdens = (db.esteticaOrdens || []).filter((o) => o.id !== b.dataset.excluirEsteticaOrdem);
+      if (esteticaOrdemAberta === b.dataset.excluirEsteticaOrdem) esteticaOrdemAberta = null;
+      save(db); renderAll();
+    }));
+  }
+  renderDetalheEstetica();
+}
+function renderDetalheEstetica() {
+  const el = $("#estetica-ordem-detalhe");
+  if (!el) return;
+  const o = (db.esteticaOrdens || []).find((x) => x.id === esteticaOrdemAberta);
+  if (!o) { el.innerHTML = ""; return; }
+  normalizarEsteticaOrdem(o);
+  const v = veiculoDe(o.veiculoId);
+  el.innerHTML = `<div class="card">
+    <div class="item-head"><h3>Ordem de estética #${o.numero} — ${veiculoLabel(v)}</h3>
+    <select id="det-est-status">${Object.entries(STATUS_ESTETICA).map(([k, label]) => `<option value="${k}" ${o.status === k ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <p class="muted">Cliente: ${esc(clienteNome(o.clienteId || (v ? v.clienteId : "")))}${o.data ? ` · ${new Date(o.data).toLocaleDateString("pt-BR")}` : ""}</p>
+    <h4>Serviços</h4>
+    ${o.servicos.length ? `<table><thead><tr><th>Serviço</th><th>Categoria</th><th>Qtd.</th><th>Preço un.</th><th>Subtotal</th><th></th></tr></thead><tbody>
+      ${o.servicos.map((s, i) => `<tr><td>${esc(s.nome)}</td><td>${esc(s.categoria || "")}</td><td>${s.qtd}</td><td>${brl(s.preco)}</td><td>${brl(s.qtd * s.preco)}</td><td><button class="btn btn-ghost btn-small" data-remover-est-servico="${i}" type="button">Remover</button></td></tr>`).join("")}
+    </tbody></table>` : '<p class="muted">Nenhum serviço ainda. Adicione um serviço do catálogo abaixo.</p>'}
+    <form id="form-est-add-servico" class="form" style="margin-top:12px">
+      <div class="row">
+        <label>Serviço do catálogo <select id="det-est-add-servico">${(db.estetica || []).map((s) => `<option value="${s.id}">${esc(s.nome)} — ${brl(Number(s.preco) || 0)}</option>`).join("")}</select></label>
+        <label>Qtd. <input id="det-est-add-qtd" type="number" min="1" step="1" value="1" required></label>
+      </div>
+      <button class="btn btn-primary" type="submit">Adicionar serviço</button>
+    </form>
+    <div class="row" style="margin-top:12px">
+      <label>Observações <input id="det-est-obs" value="${esc(o.obs || "")}"></label>
+    </div>
+    <div class="totais">
+      <div class="total"><span>Total</span><span>${brl(totalEstetica(o))}</span></div>
+    </div>
+    <div class="form-actions" style="margin-top:12px">
+      <button class="btn btn-primary" id="btn-salvar-detalhe-est" type="button">Salvar alterações</button>
+      <button class="btn btn-primary" id="btn-compartilhar-pdf-est" type="button">📄 Compartilhar PDF</button>
+      <button class="btn btn-ghost" id="btn-fechar-detalhe-est" type="button">Fechar</button>
+    </div>
+  </div>`;
+  if (obterPlano().somenteLeitura) {
+    el.querySelectorAll("input, select, textarea").forEach((c) => { c.disabled = true; });
+    const nota = document.createElement("p");
+    nota.className = "aviso-plano";
+    nota.textContent = MSG_TESTE_ACABOU_APP;
+    const cartao = el.querySelector(".card");
+    if (cartao) cartao.prepend(nota);
+  }
+  $("#det-est-status").addEventListener("change", (e) => {
+    if (planoBloqueiaEdicao()) { renderDetalheEstetica(); return; }
+    o.status = e.target.value;
+    save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
+  });
+  el.querySelectorAll("[data-remover-est-servico]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
+    o.servicos.splice(Number(b.dataset.removerEstServico), 1);
+    save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
+  }));
+  $("#form-est-add-servico").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (planoBloqueiaEdicao()) return;
+    const s = (db.estetica || []).find((x) => x.id === $("#det-est-add-servico").value);
+    if (!s) { alert("Cadastre um serviço no catálogo primeiro."); return; }
+    o.servicos.push({ servicoId: s.id, nome: s.nome, categoria: s.categoria || "", preco: Number(s.preco) || 0, qtd: Math.max(1, Math.round(Number($("#det-est-add-qtd").value) || 1)) });
+    save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
+  });
+  $("#btn-salvar-detalhe-est").addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
+    o.obs = $("#det-est-obs").value.trim();
+    save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
+    const btn = document.getElementById("btn-salvar-detalhe-est");
+    if (btn) {
+      btn.textContent = "Salvo ✓";
+      setTimeout(() => { const b = document.getElementById("btn-salvar-detalhe-est"); if (b) b.textContent = "Salvar alterações"; }, 1200);
+    }
+  });
+  const btnPdf = $("#btn-compartilhar-pdf-est");
+  if (btnPdf) btnPdf.addEventListener("click", () => compartilharPdfOrcamento(ordemEsteticaComoOrcamento(o), btnPdf));
+  $("#btn-fechar-detalhe-est").addEventListener("click", () => { esteticaOrdemAberta = null; renderDetalheEstetica(); });
+}
+// Monta a ordem de estética no formato de orçamento da mecânica para
+// reaproveitar o PDF (cliente, veículo, serviços e total). A ordem de
+// estética em si nunca entra no PDF de uma ordem mecânica.
+function ordemEsteticaComoOrcamento(eo) {
+  return {
+    numero: eo.numero,
+    veiculoId: eo.veiculoId,
+    problema: "Estética e Funilaria — serviços de estética, funilaria e pintura",
+    previsao: "", kmEntrada: "", obs: eo.obs || "",
+    desconto: 0, descontoTipo: "real",
+    itens: (eo.servicos || []).map((s) => ({ id: s.servicoId || uid(), tipo: "servico", descricao: s.nome, qtd: Number(s.qtd) || 1, preco: Number(s.preco) || 0, fornecedorId: "" })),
+    checklist: { combustivel: "", itens: [] }
+  };
 }
 // Máscara simples de CNPJ: 00.000.000/0000-00 (opcional — vazio é válido).
 function formatarCnpj(valor) {
@@ -1000,6 +1187,7 @@ function renderVeiculos() {
     const id = b.dataset.excluirVeiculo;
     db.veiculos = db.veiculos.filter((v) => v.id !== id);
     db.ordens = db.ordens.filter((o) => o.veiculoId !== id);
+    db.esteticaOrdens = (db.esteticaOrdens || []).filter((o) => o.veiculoId !== id);
     (db.estetica || []).forEach((s) => { if (s.veiculoId === id) s.veiculoId = ""; });
     save(db); renderAll();
   }));
@@ -1284,30 +1472,85 @@ $("#form-estetica").addEventListener("submit", (e) => {
   }
   save(db); e.target.reset(); toggleForm("#form-estetica", false); renderAll();
 });
-// Confirmar o "Adicionar ao orçamento": o serviço entra como item
-// tipo Serviço na ordem escolhida (qtd 1, preço do serviço) e o
-// total do orçamento é recalculado por totais() na hora de exibir.
+// ---------- Ordens de estética: formulário e "Usar na ordem" ----------
+$("#btn-nova-estetica-ordem").addEventListener("click", () => {
+  if (planoBloqueiaEdicao()) return;
+  if (!db.veiculos.length) { alert("Cadastre um veículo primeiro."); irPara("veiculos"); return; }
+  if (!(db.estetica || []).length) { alert("Cadastre um serviço de estética no catálogo primeiro."); return; }
+  esteticaOrdemServicos = [];
+  preencherSelectsEsteticaOrdem(db.veiculos[0].clienteId || "", db.veiculos[0].id);
+  renderEsteticaOrdemServicos();
+  toggleForm("#form-estetica-ordem", true);
+});
+$("#eo-cliente").addEventListener("change", (e) => {
+  const cid = e.target.value || "";
+  const primeiro = db.veiculos.find((v) => v.clienteId === cid);
+  preencherSelectsEsteticaOrdem(cid, primeiro ? primeiro.id : "");
+});
+$("#btn-cancelar-estetica-ordem").addEventListener("click", () => { esteticaOrdemServicos = []; toggleForm("#form-estetica-ordem", false); });
+$("#form-estetica-ordem").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
+  if (!esteticaOrdemServicos.length) { alert("Escolha pelo menos um serviço do catálogo."); return; }
+  if (!Array.isArray(db.esteticaOrdens)) db.esteticaOrdens = [];
+  if (!(Number(db.seqEstetica) > 0)) db.seqEstetica = 1;
+  const nova = {
+    id: uid(),
+    numero: db.seqEstetica++,
+    clienteId: $("#eo-cliente").value || "",
+    veiculoId: $("#eo-veiculo").value || "",
+    servicos: esteticaOrdemServicos.map((id) => {
+      const s = (db.estetica || []).find((x) => x.id === id);
+      return { servicoId: s.id, nome: s.nome, categoria: s.categoria || "", preco: Number(s.preco) || 0, qtd: 1 };
+    }).filter((s) => s.nome),
+    status: "aguardando",
+    data: new Date().toISOString(),
+    obs: $("#eo-obs").value.trim()
+  };
+  db.esteticaOrdens.push(normalizarEsteticaOrdem(nova));
+  esteticaOrdemAberta = nova.id;
+  esteticaOrdemServicos = [];
+  save(db); e.target.reset(); toggleForm("#form-estetica-ordem", false); renderAll();
+});
+// Confirmar o "Usar na ordem": o serviço vai para uma ordem de estética
+// aberta ou abre uma nova ordem de estética já com ele incluído —
+// nunca para a ordem de serviço da mecânica.
 (function () {
-  const dlg = document.getElementById("dialog-estetica-ordem");
+  const dlg = document.getElementById("dialog-estetica-usar");
   if (!dlg) return;
-  const btnConfirmar = document.getElementById("btn-confirmar-estetica-ordem");
-  const btnCancelar = document.getElementById("btn-cancelar-estetica-ordem");
-  if (btnCancelar) btnCancelar.addEventListener("click", () => { esteticaParaOrcamento = null; dlg.close(); });
+  const btnConfirmar = document.getElementById("btn-confirmar-estetica-usar");
+  const btnCancelar = document.getElementById("btn-cancelar-estetica-usar");
+  if (btnCancelar) btnCancelar.addEventListener("click", () => { esteticaUsarServico = null; dlg.close(); });
   if (btnConfirmar) btnConfirmar.addEventListener("click", () => {
     if (planoBloqueiaEdicao()) return;
-    const s = (db.estetica || []).find((x) => x.id === esteticaParaOrcamento);
-    const sel = document.getElementById("estetica-ordem-select");
-    const o = sel ? db.ordens.find((x) => x.id === sel.value) : null;
-    if (!s || !o) { alert("Escolha uma ordem."); return; }
-    if (!Array.isArray(o.itens)) o.itens = [];
-    o.itens.push({ id: uid(), tipo: "servico", descricao: s.nome, qtd: 1, preco: Number(s.preco) || 0, fornecedorId: "" });
-    save(db);
-    esteticaParaOrcamento = null;
+    const s = (db.estetica || []).find((x) => x.id === esteticaUsarServico);
+    const sel = document.getElementById("estetica-usar-select");
+    if (!s) { dlg.close(); return; }
+    if (sel && sel.value) {
+      const o = (db.esteticaOrdens || []).find((x) => x.id === sel.value);
+      if (o) {
+        normalizarEsteticaOrdem(o);
+        o.servicos.push({ servicoId: s.id, nome: s.nome, categoria: s.categoria || "", preco: Number(s.preco) || 0, qtd: 1 });
+        save(db);
+        esteticaUsarServico = null;
+        dlg.close();
+        esteticaOrdemAberta = o.id;
+        renderAll();
+        alert("Serviço \"" + s.nome + "\" incluído na ordem de estética #" + o.numero + " (" + brl(Number(s.preco) || 0) + ").");
+        return;
+      }
+    }
+    // Nova ordem: abre o formulário já com o serviço pré-selecionado.
+    esteticaUsarServico = null;
     dlg.close();
-    ordemAberta = o.id;
-    renderAll();
-    irPara("ordens");
-    alert("Serviço \"" + s.nome + "\" adicionado ao orçamento da OS #" + o.numero + " (" + brl(Number(s.preco) || 0) + ").");
+    if (!db.veiculos.length) { alert("Cadastre um veículo primeiro."); irPara("veiculos"); return; }
+    const cid = s.clienteId || db.veiculos[0].clienteId || "";
+    const vid = s.veiculoId || (db.veiculos.find((v) => v.clienteId === cid) || {}).id || db.veiculos[0].id;
+    esteticaOrdemServicos = [s.id];
+    preencherSelectsEsteticaOrdem(cid, vid);
+    renderEsteticaOrdemServicos();
+    toggleForm("#form-estetica-ordem", true);
+    document.getElementById("form-estetica-ordem").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 })();
 $("#form-veiculo").addEventListener("submit", (e) => {
@@ -1330,8 +1573,9 @@ $("#btn-limpar").addEventListener("click", () => {
   if (!confirm(naNuvem
     ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
     : "Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
-  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], seq: 1 };
+  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], esteticaOrdens: [], seq: 1, seqEstetica: 1 };
   ordemAberta = null;
+  esteticaOrdemAberta = null;
   save(db); renderAll();
   // Garante que a nuvem também fique vazia (o save() já agenda o envio).
   try { if (window.OficinaFirebase) window.OficinaFirebase.sincronizarAgora(); } catch (e) { /* modo local */ }
@@ -1481,7 +1725,7 @@ $("#btn-limpar").addEventListener("click", () => {
   renderOrdemAbas();
 })();
 
-function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderEstetica(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
+function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderEstetica(); renderEsteticaOrdens(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();
 
 // Volta do pagamento (InfinitePay): o checkout devolve para o site
