@@ -303,6 +303,19 @@
       </div>
       <h4>Serviços do catálogo</h4>
       <div id="estetica-ordem-servicos"></div>
+      <div class="row">
+        <label>Desconto (<span id="eo-desconto-unidade">R$</span>)
+          <input type="number" id="eo-desconto" min="0" step="1" value="0">
+        </label>
+        <label>Tipo de desconto
+          <select id="eo-desconto-tipo">
+            <option value="real">R$ (valor fixo)</option>
+            <option value="porcentagem">% (porcentagem)</option>
+          </select>
+        </label>
+      </div>
+      <p>Subtotal: <strong id="eo-subtotal">R$ 0,00</strong></p>
+      <p>Desconto: <strong id="eo-desconto-valor">− R$ 0,00</strong></p>
       <p>Total: <strong id="eo-total">R$ 0,00</strong></p>
       <label>Observações (opcional)
         <textarea id="eo-obs" rows="2" placeholder="Ex.: cliente pediu atenção no capô..."></textarea>

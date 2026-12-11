@@ -31,10 +31,26 @@ function normalizarEsteticaOrdem(o) {
   if (typeof o.veiculoId !== "string") o.veiculoId = "";
   if (typeof o.obs !== "string") o.obs = "";
   if (typeof o.data !== "string") o.data = "";
+  // Desconto: mesmo padrão da ordem da mecânica — inteiro, tipo % ou R$.
+  // Ordens antigas sem esses campos tratam como sem desconto.
+  if (!(Number(o.desconto) >= 0)) o.desconto = 0;
+  o.desconto = Math.round(Number(o.desconto) || 0);
+  if (o.descontoTipo !== "porcentagem") o.descontoTipo = "real";
   return o;
 }
+// Totais da ordem de estética, com o mesmo cálculo de desconto da
+// ordem da mecânica: % limitado a 100% e aplicado sobre o subtotal.
+function totaisEstetica(o) {
+  const subtotal = (o.servicos || []).reduce((s, it) => s + (Number(it.qtd) || 0) * (Number(it.preco) || 0), 0);
+  const descontoValor = Math.round(Number(o.desconto) || 0);
+  const descontoTipo = o.descontoTipo === "porcentagem" ? "porcentagem" : "real";
+  const desconto = Math.round(descontoTipo === "porcentagem"
+    ? Math.min(subtotal, subtotal * Math.max(0, Math.min(100, descontoValor)) / 100)
+    : Math.max(0, descontoValor));
+  return { subtotal, desconto, descontoTipo, descontoValor, total: Math.max(0, subtotal - desconto) };
+}
 function totalEstetica(o) {
-  return (o.servicos || []).reduce((s, it) => s + (Number(it.qtd) || 0) * (Number(it.preco) || 0), 0);
+  return totaisEstetica(o).total;
 }
 
 function load() {
@@ -1028,14 +1044,40 @@ function renderEsteticaOrdemServicos() {
   }
   atualizarTotalEsteticaOrdem();
 }
+function lerDescontoEsteticaOrdem() {
+  const tipoEl = $("#eo-desconto-tipo");
+  const valorEl = $("#eo-desconto");
+  const tipo = tipoEl && tipoEl.value === "porcentagem" ? "porcentagem" : "real";
+  const valor = Math.round(Number(valorEl ? valorEl.value : 0) || 0);
+  return {
+    descontoTipo: tipo,
+    desconto: tipo === "porcentagem" ? Math.max(0, Math.min(100, valor)) : Math.max(0, valor)
+  };
+}
+function resetarDescontoEsteticaOrdem() {
+  const tipoEl = $("#eo-desconto-tipo");
+  const valorEl = $("#eo-desconto");
+  const unidadeEl = $("#eo-desconto-unidade");
+  if (tipoEl) tipoEl.value = "real";
+  if (valorEl) { valorEl.value = "0"; valorEl.removeAttribute("max"); }
+  if (unidadeEl) unidadeEl.textContent = "R$";
+}
 function atualizarTotalEsteticaOrdem() {
   const el = $("#eo-total");
   if (!el) return;
-  const total = esteticaOrdemServicos.reduce((s, id) => {
+  const subtotal = esteticaOrdemServicos.reduce((s, id) => {
     const sv = (db.estetica || []).find((x) => x.id === id);
     return s + (sv ? Number(sv.preco) || 0 : 0);
   }, 0);
-  el.textContent = brl(total);
+  const { descontoTipo, desconto } = lerDescontoEsteticaOrdem();
+  const valorDesconto = Math.round(descontoTipo === "porcentagem"
+    ? Math.min(subtotal, subtotal * Math.max(0, Math.min(100, desconto)) / 100)
+    : Math.max(0, desconto));
+  const subEl = $("#eo-subtotal");
+  const descEl = $("#eo-desconto-valor");
+  if (subEl) subEl.textContent = brl(subtotal);
+  if (descEl) descEl.textContent = "− " + brl(valorDesconto);
+  el.textContent = brl(Math.max(0, subtotal - valorDesconto));
 }
 function renderEsteticaOrdens() {
   const lista = $("#estetica-ordens-list");
@@ -1071,6 +1113,7 @@ function renderDetalheEstetica() {
   const o = (db.esteticaOrdens || []).find((x) => x.id === esteticaOrdemAberta);
   if (!o) { el.innerHTML = ""; return; }
   normalizarEsteticaOrdem(o);
+  const t = totaisEstetica(o);
   const v = veiculoDe(o.veiculoId);
   el.innerHTML = `<div class="card">
     <div class="item-head"><h3>Ordem de serviço #${o.numero} — ${veiculoLabel(v)}</h3>
@@ -1088,10 +1131,14 @@ function renderDetalheEstetica() {
       <button class="btn btn-primary" type="submit">Adicionar serviço</button>
     </form>
     <div class="row" style="margin-top:12px">
+      <label>Desconto (<span id="det-est-desconto-unidade">${t.descontoTipo === "porcentagem" ? "%" : "R$"}</span>) <input id="det-est-desconto" type="number" min="0" step="1" ${t.descontoTipo === "porcentagem" ? 'max="100"' : ""} value="${o.desconto || 0}"></label>
+      <label>Tipo de desconto <select id="det-est-desconto-tipo"><option value="real" ${t.descontoTipo !== "porcentagem" ? "selected" : ""}>R$ (valor fixo)</option><option value="porcentagem" ${t.descontoTipo === "porcentagem" ? "selected" : ""}>% (porcentagem)</option></select></label>
       <label>Observações <input id="det-est-obs" value="${esc(o.obs || "")}"></label>
     </div>
     <div class="totais">
-      <div class="total"><span>Total</span><span>${brl(totalEstetica(o))}</span></div>
+      <div><span>Subtotal</span><span>${brl(t.subtotal)}</span></div>
+      <div><span>Desconto${t.descontoTipo === "porcentagem" ? ` (${t.descontoValor}%)` : ""}</span><span>− ${brl(t.desconto)}</span></div>
+      <div class="total"><span>Total</span><span>${brl(t.total)}</span></div>
     </div>
     <div class="form-actions" style="margin-top:12px">
       <button class="btn btn-primary" id="btn-salvar-detalhe-est" type="button">Salvar alterações</button>
@@ -1125,8 +1172,19 @@ function renderDetalheEstetica() {
     o.servicos.push({ servicoId: s.id, nome: s.nome, categoria: s.categoria || "", preco: Number(s.preco) || 0, qtd: Math.max(1, Math.round(Number($("#det-est-add-qtd").value) || 1)) });
     save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
   });
-  $("#btn-salvar-detalhe-est").addEventListener("click", () => {
+  $("#det-est-desconto-tipo").addEventListener("change", (e) => {
+    const pct = e.target.value === "porcentagem";
+    $("#det-est-desconto-unidade").textContent = pct ? "%" : "R$";
+    const input = $("#det-est-desconto");
+    input.step = "1";
+    if (pct) { input.max = "100"; if (Number(input.value) > 100) input.value = "100"; }
+    else input.removeAttribute("max");
+  });
+  function salvarDetalheEstetica() {
     if (planoBloqueiaEdicao()) return;
+    o.descontoTipo = $("#det-est-desconto-tipo").value === "porcentagem" ? "porcentagem" : "real";
+    const d = Math.round(Number($("#det-est-desconto").value) || 0);
+    o.desconto = o.descontoTipo === "porcentagem" ? Math.max(0, Math.min(100, d)) : Math.max(0, d);
     o.obs = $("#det-est-obs").value.trim();
     save(db); renderAll(); esteticaOrdemAberta = o.id; renderDetalheEstetica();
     const btn = document.getElementById("btn-salvar-detalhe-est");
@@ -1134,6 +1192,11 @@ function renderDetalheEstetica() {
       btn.textContent = "Salvo ✓";
       setTimeout(() => { const b = document.getElementById("btn-salvar-detalhe-est"); if (b) b.textContent = "Salvar alterações"; }, 1200);
     }
+  }
+  $("#btn-salvar-detalhe-est").addEventListener("click", salvarDetalheEstetica);
+  ["#det-est-desconto", "#det-est-desconto-tipo", "#det-est-obs"].forEach((sel) => {
+    const campo = $(sel);
+    if (campo) campo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); salvarDetalheEstetica(); } });
   });
   const btnPdf = $("#btn-compartilhar-pdf-est");
   if (btnPdf) btnPdf.addEventListener("click", () => compartilharPdfOrcamento(ordemEsteticaComoOrcamento(o), btnPdf));
@@ -1148,7 +1211,7 @@ function ordemEsteticaComoOrcamento(eo) {
     veiculoId: eo.veiculoId,
     problema: "Estética e Funilaria — serviços de estética, funilaria e pintura",
     previsao: "", kmEntrada: "", obs: eo.obs || "",
-    desconto: 0, descontoTipo: "real",
+    desconto: Math.round(Number(eo.desconto) || 0), descontoTipo: eo.descontoTipo === "porcentagem" ? "porcentagem" : "real",
     itens: (eo.servicos || []).map((s) => ({ id: s.servicoId || uid(), tipo: "servico", descricao: s.nome, qtd: Number(s.qtd) || 1, preco: Number(s.preco) || 0, fornecedorId: "" })),
     checklist: { combustivel: "", itens: [] }
   };
@@ -1480,12 +1543,27 @@ $("#btn-nova-estetica-ordem").addEventListener("click", () => {
   esteticaOrdemServicos = [];
   preencherSelectsEsteticaOrdem(db.veiculos[0].clienteId || "", db.veiculos[0].id);
   renderEsteticaOrdemServicos();
+  resetarDescontoEsteticaOrdem();
+  atualizarTotalEsteticaOrdem();
   toggleForm("#form-estetica-ordem", true);
 });
 $("#eo-cliente").addEventListener("change", (e) => {
   const cid = e.target.value || "";
   const primeiro = db.veiculos.find((v) => v.clienteId === cid);
   preencherSelectsEsteticaOrdem(cid, primeiro ? primeiro.id : "");
+});
+$("#eo-desconto").addEventListener("input", atualizarTotalEsteticaOrdem);
+$("#eo-desconto-tipo").addEventListener("change", (e) => {
+  const pct = e.target.value === "porcentagem";
+  const unidade = $("#eo-desconto-unidade");
+  if (unidade) unidade.textContent = pct ? "%" : "R$";
+  const input = $("#eo-desconto");
+  if (input) {
+    input.step = "1";
+    if (pct) { input.max = "100"; if (Number(input.value) > 100) input.value = "100"; }
+    else input.removeAttribute("max");
+  }
+  atualizarTotalEsteticaOrdem();
 });
 $("#btn-cancelar-estetica-ordem").addEventListener("click", () => { esteticaOrdemServicos = []; toggleForm("#form-estetica-ordem", false); });
 $("#form-estetica-ordem").addEventListener("submit", (e) => {
@@ -1494,11 +1572,14 @@ $("#form-estetica-ordem").addEventListener("submit", (e) => {
   if (!esteticaOrdemServicos.length) { alert("Escolha pelo menos um serviço do catálogo."); return; }
   if (!Array.isArray(db.esteticaOrdens)) db.esteticaOrdens = [];
   if (!(Number(db.seqEstetica) > 0)) db.seqEstetica = 1;
+  const { desconto, descontoTipo } = lerDescontoEsteticaOrdem();
   const nova = {
     id: uid(),
     numero: db.seqEstetica++,
     clienteId: $("#eo-cliente").value || "",
     veiculoId: $("#eo-veiculo").value || "",
+    desconto,
+    descontoTipo,
     servicos: esteticaOrdemServicos.map((id) => {
       const s = (db.estetica || []).find((x) => x.id === id);
       return { servicoId: s.id, nome: s.nome, categoria: s.categoria || "", preco: Number(s.preco) || 0, qtd: 1 };
@@ -1549,6 +1630,8 @@ $("#form-estetica-ordem").addEventListener("submit", (e) => {
     esteticaOrdemServicos = [s.id];
     preencherSelectsEsteticaOrdem(cid, vid);
     renderEsteticaOrdemServicos();
+    resetarDescontoEsteticaOrdem();
+    atualizarTotalEsteticaOrdem();
     toggleForm("#form-estetica-ordem", true);
     document.getElementById("form-estetica-ordem").scrollIntoView({ behavior: "smooth", block: "start" });
   });
