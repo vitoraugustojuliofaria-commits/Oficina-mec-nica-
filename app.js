@@ -1287,6 +1287,68 @@ function despesasDaOrdem(ordemId) {
     .filter((l) => l.tipo === "despesa" && l.ordemId === ordemId)
     .reduce((s, l) => s + (Number(l.valor) || 0), 0);
 }
+// ---------- Comparativo: mês anterior × mês atual (Financeiro) ----------
+// Barras em HTML/CSS, sem biblioteca externa. Só entram lançamentos pagos.
+const MESES_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+function nomeMes(anoMes) {
+  const partes = (anoMes || "").split("-");
+  const a = Number(partes[0]), m = Number(partes[1]);
+  if (!a || !m || m < 1 || m > 12) return anoMes || "";
+  return MESES_PT[m - 1] + " de " + a;
+}
+function mesAnterior(anoMes) {
+  const partes = (anoMes || "").split("-");
+  const a = Number(partes[0]), m = Number(partes[1]);
+  if (!a || !m) return anoMes;
+  const d = new Date(a, m - 2, 1);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+}
+function totaisMesFinanceiro(anoMes) {
+  const lanc = (db.financeiro || []).filter((l) => l.status === "pago" && (l.data || "").slice(0, 7) === anoMes);
+  const entradas = lanc.filter((l) => l.tipo === "receita").reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  const saidas = lanc.filter((l) => l.tipo === "despesa").reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  return { entradas, saidas, saldo: entradas - saidas };
+}
+function renderComparativoFinanceiro() {
+  const elGrafico = $("#comparativo-grafico");
+  const elVar = $("#comparativo-variacao");
+  const elSub = $("#comparativo-subtitulo");
+  if (!elGrafico && !elVar && !elSub) return;
+  // O "mês atual" é o mês selecionado; sem seleção, é o mês de hoje.
+  const mesAtual = financeMes || new Date().toISOString().slice(0, 7);
+  const mesAnt = mesAnterior(mesAtual);
+  const ant = totaisMesFinanceiro(mesAnt);
+  const atu = totaisMesFinanceiro(mesAtual);
+  if (elSub) elSub.textContent = "Comparando " + nomeMes(mesAnt) + " com " + nomeMes(mesAtual) + " · só lançamentos pagos entram na conta.";
+  if (elGrafico) {
+    const max = Math.max(ant.entradas, ant.saidas, Math.abs(ant.saldo), atu.entradas, atu.saidas, Math.abs(atu.saldo), 1);
+    const barra = (rotulo, valor, cor) => {
+      const larg = valor > 0 ? Math.max(4, (Math.abs(valor) / max) * 100) : 0;
+      return `<div class="grafico-linha"><span class="grafico-rotulo">${rotulo}</span><div class="grafico-trilho"><div class="grafico-barra" style="width:${larg}%;background:${cor}"></div></div><span class="grafico-valor">${brl(valor)}</span></div>`;
+    };
+    const grupo = (titulo, t) => `<div class="grafico-grupo"><h4>${esc(titulo)}</h4>`
+      + barra("Entradas", t.entradas, "var(--verde)")
+      + barra("Saídas", t.saidas, "var(--vermelho)")
+      + barra("Saldo", t.saldo, "var(--laranja)") + `</div>`;
+    elGrafico.innerHTML = grupo(nomeMes(mesAnt), ant) + grupo(nomeMes(mesAtual), atu);
+  }
+  if (elVar) {
+    // Variação: seta e cor — para entradas e saldo, subir é bom (verde);
+    // para saídas, subir é ruim (vermelho). Mês anterior zerado: só a diferença em R$.
+    const linhaVariacao = (rotulo, anterior, atual, subirEhBom) => {
+      const dif = atual - anterior;
+      const seta = dif > 0 ? "▲" : dif < 0 ? "▼" : "—";
+      const cor = dif === 0 ? "var(--muted)" : (dif > 0) === subirEhBom ? "var(--verde)" : "var(--vermelho)";
+      const texto = anterior === 0
+        ? (dif === 0 ? "sem variação" : `diferença de ${dif > 0 ? "+" : ""}${brl(dif)}`)
+        : `${seta} ${((Math.abs(dif) / Math.abs(anterior)) * 100).toFixed(1).replace(".", ",")}% (${dif > 0 ? "+" : ""}${brl(dif)})`;
+      return `<div><strong>${rotulo}:</strong> <span style="color:${cor};font-weight:700">${texto}</span></div>`;
+    };
+    elVar.innerHTML = linhaVariacao("Entradas", ant.entradas, atu.entradas, true)
+      + linhaVariacao("Saídas", ant.saidas, atu.saidas, false)
+      + linhaVariacao("Saldo", ant.saldo, atu.saldo, true);
+  }
+}
 function renderFinanceiro() {
   const mesInput = $("#fin-mes");
   if (mesInput && !mesInput.value && financeMes) mesInput.value = financeMes;
@@ -1301,6 +1363,7 @@ function renderFinanceiro() {
   if (elSaldo) elSaldo.textContent = brl(entradas - saidas);
   const elMes = $("#fin-mes-label");
   if (elMes) elMes.textContent = mes ? "Mês: " + mes.split("-").reverse().join("/") : "Todos os meses (só lançamentos pagos entram no saldo)";
+  renderComparativoFinanceiro();
 
   // --- Lista de lançamentos (com busca e filtros) ---
   const lista = $("#financeiro-list");

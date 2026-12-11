@@ -357,3 +357,14 @@ body.precisa-login .footer { display: none; }
 .ordem-aba-rotulo { font-weight: 600; font-size: 14px; flex: 1; }
 .ordem-aba-botoes { display: flex; gap: 6px; }
 .ordem-aba-botoes .btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Gráfico comparativo (Financeiro): barras em HTML/CSS, sem biblioteca. */
+.grafico-grupo { margin-top: 12px; }
+.grafico-grupo h4 { margin: 12px 0 6px; text-transform: capitalize; }
+.grafico-linha { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.grafico-rotulo { flex: 0 0 62px; font-size: 13px; color: var(--muted); }
+.grafico-trilho { flex: 1; height: 22px; background: #eeeef0; border-radius: 6px; overflow: hidden; }
+.grafico-barra { height: 100%; border-radius: 6px; }
+.grafico-valor { flex: 0 0 92px; text-align: right; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.grafico-variacao { display: grid; gap: 6px; margin-top: 12px; }
+.grafico-variacao div { font-size: 14px; }
