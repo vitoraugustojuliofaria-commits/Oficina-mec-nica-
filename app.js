@@ -813,6 +813,8 @@ function renderPainel() {
   $("#stat-peca").textContent = aguardandoPeca;
   $("#stat-prontos").textContent = prontos;
   $("#stat-faturamento").textContent = brl(fat);
+  $("#stat-veiculos").textContent = (db.veiculos || []).length;
+  renderGraficoVeiculos();
   const lista = $("#patio-list");
   if (!ativas.length) {
     lista.innerHTML = '<div class="empty">Nenhum veículo no pátio. Abra uma ordem de serviço para começar.</div>';
@@ -824,6 +826,52 @@ function renderPainel() {
       <p class="muted">${esc(clienteNome(v ? v.clienteId : ""))} · ${esc(o.problema)}</p>
       <p class="muted">Previsão: ${o.previsao || "—"} · Km entrada: ${o.kmEntrada || "—"}</p></div>`;
   }).join("");
+}
+
+// ---------- Gráfico mensal de veículos atendidos (Painel) ----------
+// Aceita data ISO ("2026-12-11T...") e data em pt-BR ("11/12/2026").
+// Ordens sem data válida são ignoradas.
+function parseDataOrdem(str) {
+  if (!str || typeof str !== "string") return null;
+  let d = new Date(str);
+  if (!isNaN(d)) return d;
+  const m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    d = new Date(+m[3], +m[2] - 1, +m[1]);
+    if (!isNaN(d)) return d;
+  }
+  return null;
+}
+function renderGraficoVeiculos() {
+  const el = $("#grafico-veiculos");
+  const totalEl = $("#grafico-veiculos-total");
+  if (!el) return;
+  const agora = new Date();
+  const meses = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
+    meses.push({
+      chave: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"),
+      rotulo: d.toLocaleDateString("pt-BR", { month: "long" }),
+      veiculos: new Set()
+    });
+  }
+  // Ordens da mecânica e da estética. A ordem da mecânica não guardava
+  // data de criação até agora, então para as antigas usa a data de
+  // entrega (entregueEm), quando houver; as novas já nascem com data.
+  const todas = [...(db.ordens || []), ...(db.esteticaOrdens || [])];
+  todas.forEach((o) => {
+    const dt = parseDataOrdem(o.data) || parseDataOrdem(o.entregueEm);
+    if (!dt || !o.veiculoId) return;
+    const chave = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0");
+    const m = meses.find((x) => x.chave === chave);
+    if (m) m.veiculos.add(o.veiculoId);
+  });
+  const valores = meses.map((m) => m.veiculos.size);
+  const total = valores.reduce((s, v) => s + v, 0);
+  const max = Math.max(1, ...valores);
+  el.innerHTML = meses.map((m, i) => `<div class="grafico-linha"><span class="grafico-rotulo">${esc(m.rotulo)}</span><div class="grafico-trilho"><div class="grafico-barra" style="width:${Math.round((valores[i] / max) * 100)}%;background:var(--laranja, #f97316)"></div></div><span class="grafico-valor">${valores[i]} ${valores[i] === 1 ? "veículo" : "veículos"}</span></div>`).join("");
+  if (totalEl) totalEl.textContent = "Total nos últimos 6 meses: " + total + (total === 1 ? " veículo" : " veículos") + " atendidos.";
 }
 
 // ---------- Clientes ----------
@@ -1892,7 +1940,7 @@ $("#form-veiculo").addEventListener("submit", (e) => {
 $("#form-os").addEventListener("submit", (e) => {
   e.preventDefault();
   if (planoBloqueiaEdicao()) return;
-  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", desconto: 0, descontoTipo: "real", itens: [], checklist: { combustivel: "", itens: [] }, entregueEm: null });
+  db.ordens.push({ id: uid(), numero: db.seq++, veiculoId: $("#os-veiculo").value, problema: $("#os-problema").value.trim(), previsao: $("#os-previsao").value, kmEntrada: $("#os-km").value, obs: $("#os-obs").value.trim(), status: "aguardando", data: new Date().toISOString(), desconto: 0, descontoTipo: "real", itens: [], checklist: { combustivel: "", itens: [] }, entregueEm: null });
   save(db); e.target.reset(); toggleForm("#form-os", false); renderAll();
 });
 

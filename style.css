@@ -368,3 +368,5 @@ body.precisa-login .footer { display: none; }
 .grafico-valor { flex: 0 0 92px; text-align: right; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .grafico-variacao { display: grid; gap: 6px; margin-top: 12px; }
 .grafico-variacao div { font-size: 14px; }
+.grafico-veiculos-card .grafico-rotulo { flex-basis: 84px; text-transform: capitalize; }
+.grafico-veiculos-card .grafico-valor { flex-basis: 78px; }
