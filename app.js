@@ -21,6 +21,8 @@ function load() {
         if (!Array.isArray(d.ordens)) d.ordens = [];
         if (!Array.isArray(d.fornecedores)) d.fornecedores = [];
         if (!Array.isArray(d.estetica)) d.estetica = [];
+        // Serviços antigos não têm vínculo: tratam como sem cliente/veículo.
+        d.estetica.forEach((s) => { if (typeof s.clienteId !== "string") s.clienteId = ""; if (typeof s.veiculoId !== "string") s.veiculoId = ""; });
         if (!(Number(d.seq) > 0)) d.seq = 1;
         return d;
       }
@@ -796,6 +798,8 @@ function renderClientes() {
     db.clientes = db.clientes.filter((c) => c.id !== id);
     db.veiculos = db.veiculos.filter((v) => v.clienteId !== id);
     db.ordens = db.ordens.filter((o) => !vids.includes(o.veiculoId));
+    // O vínculo do cliente nos serviços de estética é limpo, sem apagar o serviço.
+    (db.estetica || []).forEach((s) => { if (s.clienteId === id) { s.clienteId = ""; s.veiculoId = ""; } });
     save(db); renderAll();
   }));
 }
@@ -862,22 +866,46 @@ function formatarDuracao(min) {
   const h = Math.floor(m / 60), resto = m % 60;
   return resto ? h + "h " + resto + " min" : h + "h";
 }
+// Preenche os seletores de cliente e veículo do formulário de estética.
+// O seletor de veículo mostra só os veículos do cliente escolhido.
+function preencherSelectsEstetica(clienteId, veiculoId) {
+  const selC = $("#e-cliente"), selV = $("#e-veiculo");
+  if (!selC || !selV) return;
+  const cid = clienteId || "";
+  selC.innerHTML = `<option value="">Sem cliente vinculado</option>` + db.clientes.map((c) => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
+  selC.value = cid;
+  const veiculos = cid ? db.veiculos.filter((v) => v.clienteId === cid) : [];
+  selV.innerHTML = veiculos.length
+    ? `<option value="">Sem veículo vinculado</option>` + veiculos.map((v) => `<option value="${v.id}">${veiculoLabel(v)}</option>`).join("")
+    : `<option value="">${cid ? "Este cliente não tem veículo cadastrado" : "Escolha um cliente primeiro"}</option>`;
+  selV.value = veiculoId || "";
+  selV.disabled = !veiculos.length;
+}
 function renderEstetica() {
   const lista = $("#estetica-list");
   if (!lista) return;
+  const busca = buscaEstetica.toLowerCase();
   const servicos = (db.estetica || []).filter((s) =>
-    !buscaEstetica || (s.nome || "").toLowerCase().includes(buscaEstetica.toLowerCase()));
+    !buscaEstetica
+    || (s.nome || "").toLowerCase().includes(busca)
+    || clienteNome(s.clienteId || "").toLowerCase().includes(busca));
   if (!(db.estetica || []).length) {
     lista.innerHTML = '<div class="empty">Nenhum serviço de estética, funilaria ou pintura cadastrado ainda. Cadastre os serviços que a oficina oferece — depois é só adicionar ao orçamento da ordem.</div>';
     return;
   }
   if (!servicos.length) {
-    lista.innerHTML = '<div class="empty">Nenhum serviço com esse nome.</div>';
+    lista.innerHTML = '<div class="empty">Nenhum serviço com esse nome ou cliente.</div>';
     return;
   }
   lista.innerHTML = servicos.map((s) => {
+    const cliente = (db.clientes || []).find((c) => c.id === (s.clienteId || ""));
+    const veiculo = veiculoDe(s.veiculoId || "");
+    const vinculo = cliente
+      ? `Cliente: ${esc(cliente.nome)}${veiculo ? ` · ${veiculoLabel(veiculo)}` : ""}`
+      : "Sem cliente vinculado";
     return `<div class="card"><div class="item-head"><strong>${esc(s.nome)}</strong><span class="badge">${esc(s.categoria || "")}</span></div>
       <p><strong>${brl(Number(s.preco) || 0)}</strong> <span class="muted">· ${formatarDuracao(s.duracao)}</span></p>
+      <p class="muted">${vinculo}</p>
       ${s.descricao ? `<p class="muted">${esc(s.descricao)}</p>` : ""}
       <div class="form-actions">
         <button class="btn btn-primary btn-small" data-adicionar-orcamento="${s.id}" type="button">Adicionar ao orçamento</button>
@@ -895,6 +923,7 @@ function renderEstetica() {
     $("#e-preco").value = s.preco ?? "";
     $("#e-duracao").value = s.duracao ?? "";
     $("#e-desc").value = s.descricao || "";
+    preencherSelectsEstetica(s.clienteId || "", s.veiculoId || "");
     toggleForm("#form-estetica", true);
     $("#e-nome").focus();
   }));
@@ -914,8 +943,15 @@ function abrirAdicionarAoOrcamento(servicoId) {
   if (planoBloqueiaEdicao()) return;
   const s = (db.estetica || []).find((x) => x.id === servicoId);
   if (!s) return;
-  const abertas = db.ordens.filter((o) => ["aguardando", "em-servico", "aguardando-peca", "pronto"].includes(o.status));
+  let abertas = db.ordens.filter((o) => ["aguardando", "em-servico", "aguardando-peca", "pronto"].includes(o.status));
+  // Serviço vinculado a um cliente: só as ordens abertas daquele cliente.
+  if (s.clienteId) {
+    abertas = abertas.filter((o) => { const v = veiculoDe(o.veiculoId); return v && v.clienteId === s.clienteId; });
+    if (!abertas.length) { alert("Não há ordem aberta para " + clienteNome(s.clienteId) + ". Abra uma ordem de serviço para esse cliente primeiro."); irPara("ordens"); return; }
+  }
   if (!abertas.length) { alert("Não há ordem aberta. Abra uma ordem de serviço primeiro."); irPara("ordens"); return; }
+  // Se o serviço tem veículo vinculado, a ordem dele vem primeiro e já selecionada.
+  if (s.veiculoId) abertas.sort((a, b) => (a.veiculoId === s.veiculoId ? 0 : 1) - (b.veiculoId === s.veiculoId ? 0 : 1));
   esteticaParaOrcamento = s.id;
   const sel = $("#estetica-ordem-select");
   if (sel) {
@@ -923,6 +959,7 @@ function abrirAdicionarAoOrcamento(servicoId) {
       const v = veiculoDe(o.veiculoId);
       return `<option value="${o.id}">OS #${o.numero} — ${veiculoLabel(v)}</option>`;
     }).join("");
+    if (s.veiculoId) { const preferida = abertas.find((o) => o.veiculoId === s.veiculoId); if (preferida) sel.value = preferida.id; }
   }
   const titulo = $("#estetica-ordem-titulo");
   if (titulo) titulo.textContent = "Adicionar \"" + s.nome + "\" (" + brl(Number(s.preco) || 0) + ") ao orçamento de qual ordem?";
@@ -963,6 +1000,7 @@ function renderVeiculos() {
     const id = b.dataset.excluirVeiculo;
     db.veiculos = db.veiculos.filter((v) => v.id !== id);
     db.ordens = db.ordens.filter((o) => o.veiculoId !== id);
+    (db.estetica || []).forEach((s) => { if (s.veiculoId === id) s.veiculoId = ""; });
     save(db); renderAll();
   }));
 }
@@ -1177,7 +1215,8 @@ $("#btn-novo-cliente").addEventListener("click", () => { if (planoBloqueiaEdicao
 $("#btn-cancelar-cliente").addEventListener("click", () => toggleForm("#form-cliente", false));
 $("#btn-novo-fornecedor").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; fornecedorEditando = null; toggleForm("#form-fornecedor", true); });
 $("#btn-cancelar-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", false); });
-$("#btn-novo-estetica").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; esteticaEditando = null; toggleForm("#form-estetica", true); });
+$("#btn-novo-estetica").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; esteticaEditando = null; preencherSelectsEstetica("", ""); toggleForm("#form-estetica", true); });
+$("#e-cliente").addEventListener("change", (e) => { preencherSelectsEstetica(e.target.value || "", ""); });
 $("#btn-cancelar-estetica").addEventListener("click", () => { esteticaEditando = null; toggleForm("#form-estetica", false); });
 $("#busca-estetica").addEventListener("input", (e) => { buscaEstetica = e.target.value.trim(); renderEstetica(); });
 $("#f-cnpj").addEventListener("input", (e) => { e.target.value = formatarCnpj(e.target.value); });
@@ -1226,8 +1265,15 @@ $("#form-estetica").addEventListener("submit", (e) => {
     categoria: CATEGORIAS_ESTETICA.includes($("#e-categoria").value) ? $("#e-categoria").value : CATEGORIAS_ESTETICA[0],
     preco: Math.max(0, Number($("#e-preco").value) || 0),
     duracao: Math.max(0, Math.round(Number($("#e-duracao").value) || 0)),
-    descricao: $("#e-desc").value.trim()
+    descricao: $("#e-desc").value.trim(),
+    // Vínculo opcional: veículo só vale se pertencer ao cliente escolhido.
+    clienteId: $("#e-cliente").value || "",
+    veiculoId: ""
   };
+  if (dados.clienteId) {
+    const v = veiculoDe($("#e-veiculo").value || "");
+    if (v && v.clienteId === dados.clienteId) dados.veiculoId = v.id;
+  }
   if (esteticaEditando) {
     const s = (db.estetica || []).find((x) => x.id === esteticaEditando);
     if (s) Object.assign(s, dados);
