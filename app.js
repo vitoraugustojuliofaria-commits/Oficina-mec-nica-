@@ -20,12 +20,13 @@ function load() {
         if (!Array.isArray(d.veiculos)) d.veiculos = [];
         if (!Array.isArray(d.ordens)) d.ordens = [];
         if (!Array.isArray(d.fornecedores)) d.fornecedores = [];
+        if (!Array.isArray(d.estetica)) d.estetica = [];
         if (!(Number(d.seq) > 0)) d.seq = 1;
         return d;
       }
     }
   } catch (e) { /* dados corrompidos: recomeça vazio */ }
-  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], seq: 1 };
+  return { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], seq: 1 };
 }
 function save(data) {
   try {
@@ -418,13 +419,14 @@ async function compartilharPdfOrcamento(o, botao) {
 const CONFIG_KEY = "oficina-mecanica-config";
 const NOME_PADRAO = "Oficina Mecânica";
 const CORES_PADRAO = { principal: "#f97316", grafite: "#2b2b2e", fundo: "#f2f2f3" };
-const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "fornecedores", "configuracoes"];
+const ORDEM_ABAS_PADRAO = ["painel", "ordens", "veiculos", "clientes", "fornecedores", "estetica", "configuracoes"];
 const ROTULOS_ABAS = {
   painel: "Painel",
   ordens: "Ordens de serviço",
   veiculos: "Veículos",
   clientes: "Clientes",
   fornecedores: "Fornecedores",
+  estetica: "Estética e Funilaria",
   configuracoes: "Configurações"
 };
 const PRESETS_CORES = {
@@ -848,6 +850,85 @@ function renderFornecedores() {
     save(db); renderAll();
   }));
 }
+// ---------- Estética Automotiva e Funilaria e Pintura ----------
+const CATEGORIAS_ESTETICA = ["Estética Automotiva", "Funilaria", "Pintura"];
+let buscaEstetica = "";
+let esteticaEditando = null;
+let esteticaParaOrcamento = null;
+function formatarDuracao(min) {
+  const m = Number(min) || 0;
+  if (m <= 0) return "—";
+  if (m < 60) return m + " min";
+  const h = Math.floor(m / 60), resto = m % 60;
+  return resto ? h + "h " + resto + " min" : h + "h";
+}
+function renderEstetica() {
+  const lista = $("#estetica-list");
+  if (!lista) return;
+  const servicos = (db.estetica || []).filter((s) =>
+    !buscaEstetica || (s.nome || "").toLowerCase().includes(buscaEstetica.toLowerCase()));
+  if (!(db.estetica || []).length) {
+    lista.innerHTML = '<div class="empty">Nenhum serviço de estética, funilaria ou pintura cadastrado ainda. Cadastre os serviços que a oficina oferece — depois é só adicionar ao orçamento da ordem.</div>';
+    return;
+  }
+  if (!servicos.length) {
+    lista.innerHTML = '<div class="empty">Nenhum serviço com esse nome.</div>';
+    return;
+  }
+  lista.innerHTML = servicos.map((s) => {
+    return `<div class="card"><div class="item-head"><strong>${esc(s.nome)}</strong><span class="badge">${esc(s.categoria || "")}</span></div>
+      <p><strong>${brl(Number(s.preco) || 0)}</strong> <span class="muted">· ${formatarDuracao(s.duracao)}</span></p>
+      ${s.descricao ? `<p class="muted">${esc(s.descricao)}</p>` : ""}
+      <div class="form-actions">
+        <button class="btn btn-primary btn-small" data-adicionar-orcamento="${s.id}" type="button">Adicionar ao orçamento</button>
+        <button class="btn btn-ghost btn-small" data-editar-estetica="${s.id}" type="button">Editar</button>
+        <button class="btn btn-ghost btn-small" data-excluir-estetica="${s.id}" type="button">Excluir</button>
+      </div></div>`;
+  }).join("");
+  lista.querySelectorAll("[data-editar-estetica]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
+    const s = (db.estetica || []).find((x) => x.id === b.dataset.editarEstetica);
+    if (!s) return;
+    esteticaEditando = s.id;
+    $("#e-nome").value = s.nome || "";
+    $("#e-categoria").value = CATEGORIAS_ESTETICA.includes(s.categoria) ? s.categoria : CATEGORIAS_ESTETICA[0];
+    $("#e-preco").value = s.preco ?? "";
+    $("#e-duracao").value = s.duracao ?? "";
+    $("#e-desc").value = s.descricao || "";
+    toggleForm("#form-estetica", true);
+    $("#e-nome").focus();
+  }));
+  lista.querySelectorAll("[data-excluir-estetica]").forEach((b) => b.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
+    const s = (db.estetica || []).find((x) => x.id === b.dataset.excluirEstetica);
+    if (!confirm("Excluir o serviço \"" + (s ? s.nome : "") + "\"? Ele não poderá mais ser adicionado a orçamentos (os itens já adicionados em ordens não mudam).")) return;
+    db.estetica = (db.estetica || []).filter((x) => x.id !== b.dataset.excluirEstetica);
+    save(db); renderAll();
+  }));
+  lista.querySelectorAll("[data-adicionar-orcamento]").forEach((b) => b.addEventListener("click", () => {
+    abrirAdicionarAoOrcamento(b.dataset.adicionarOrcamento);
+  }));
+}
+// Abre o seletor de ordem para adicionar o serviço ao orçamento.
+function abrirAdicionarAoOrcamento(servicoId) {
+  if (planoBloqueiaEdicao()) return;
+  const s = (db.estetica || []).find((x) => x.id === servicoId);
+  if (!s) return;
+  const abertas = db.ordens.filter((o) => ["aguardando", "em-servico", "aguardando-peca", "pronto"].includes(o.status));
+  if (!abertas.length) { alert("Não há ordem aberta. Abra uma ordem de serviço primeiro."); irPara("ordens"); return; }
+  esteticaParaOrcamento = s.id;
+  const sel = $("#estetica-ordem-select");
+  if (sel) {
+    sel.innerHTML = abertas.map((o) => {
+      const v = veiculoDe(o.veiculoId);
+      return `<option value="${o.id}">OS #${o.numero} — ${veiculoLabel(v)}</option>`;
+    }).join("");
+  }
+  const titulo = $("#estetica-ordem-titulo");
+  if (titulo) titulo.textContent = "Adicionar \"" + s.nome + "\" (" + brl(Number(s.preco) || 0) + ") ao orçamento de qual ordem?";
+  const dlg = document.getElementById("dialog-estetica-ordem");
+  if (dlg && typeof dlg.showModal === "function") dlg.showModal();
+}
 // Máscara simples de CNPJ: 00.000.000/0000-00 (opcional — vazio é válido).
 function formatarCnpj(valor) {
   const d = String(valor || "").replace(/\D/g, "").slice(0, 14);
@@ -1096,6 +1177,9 @@ $("#btn-novo-cliente").addEventListener("click", () => { if (planoBloqueiaEdicao
 $("#btn-cancelar-cliente").addEventListener("click", () => toggleForm("#form-cliente", false));
 $("#btn-novo-fornecedor").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; fornecedorEditando = null; toggleForm("#form-fornecedor", true); });
 $("#btn-cancelar-fornecedor").addEventListener("click", () => { fornecedorEditando = null; toggleForm("#form-fornecedor", false); });
+$("#btn-novo-estetica").addEventListener("click", () => { if (planoBloqueiaEdicao()) return; esteticaEditando = null; toggleForm("#form-estetica", true); });
+$("#btn-cancelar-estetica").addEventListener("click", () => { esteticaEditando = null; toggleForm("#form-estetica", false); });
+$("#busca-estetica").addEventListener("input", (e) => { buscaEstetica = e.target.value.trim(); renderEstetica(); });
 $("#f-cnpj").addEventListener("input", (e) => { e.target.value = formatarCnpj(e.target.value); });
 $("#busca-fornecedor").addEventListener("input", (e) => { buscaFornecedor = e.target.value.trim(); renderFornecedores(); });
 $("#btn-novo-veiculo").addEventListener("click", () => {
@@ -1132,6 +1216,54 @@ $("#form-fornecedor").addEventListener("submit", (e) => {
   }
   save(db); e.target.reset(); toggleForm("#form-fornecedor", false); renderAll();
 });
+$("#form-estetica").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (planoBloqueiaEdicao()) return;
+  const nome = $("#e-nome").value.trim();
+  if (!nome) { alert("Digite o nome do serviço."); $("#e-nome").focus(); return; }
+  const dados = {
+    nome,
+    categoria: CATEGORIAS_ESTETICA.includes($("#e-categoria").value) ? $("#e-categoria").value : CATEGORIAS_ESTETICA[0],
+    preco: Math.max(0, Number($("#e-preco").value) || 0),
+    duracao: Math.max(0, Math.round(Number($("#e-duracao").value) || 0)),
+    descricao: $("#e-desc").value.trim()
+  };
+  if (esteticaEditando) {
+    const s = (db.estetica || []).find((x) => x.id === esteticaEditando);
+    if (s) Object.assign(s, dados);
+    esteticaEditando = null;
+  } else {
+    if (!Array.isArray(db.estetica)) db.estetica = [];
+    db.estetica.push({ id: uid(), ...dados });
+  }
+  save(db); e.target.reset(); toggleForm("#form-estetica", false); renderAll();
+});
+// Confirmar o "Adicionar ao orçamento": o serviço entra como item
+// tipo Serviço na ordem escolhida (qtd 1, preço do serviço) e o
+// total do orçamento é recalculado por totais() na hora de exibir.
+(function () {
+  const dlg = document.getElementById("dialog-estetica-ordem");
+  if (!dlg) return;
+  const btnConfirmar = document.getElementById("btn-confirmar-estetica-ordem");
+  const btnCancelar = document.getElementById("btn-cancelar-estetica-ordem");
+  if (btnCancelar) btnCancelar.addEventListener("click", () => { esteticaParaOrcamento = null; dlg.close(); });
+  if (btnConfirmar) btnConfirmar.addEventListener("click", () => {
+    if (planoBloqueiaEdicao()) return;
+    const s = (db.estetica || []).find((x) => x.id === esteticaParaOrcamento);
+    const sel = document.getElementById("estetica-ordem-select");
+    const o = sel ? db.ordens.find((x) => x.id === sel.value) : null;
+    if (!s || !o) { alert("Escolha uma ordem."); return; }
+    if (!Array.isArray(o.itens)) o.itens = [];
+    o.itens.push({ id: uid(), tipo: "servico", descricao: s.nome, qtd: 1, preco: Number(s.preco) || 0, fornecedorId: "" });
+    save(db);
+    esteticaParaOrcamento = null;
+    dlg.close();
+    ordemAberta = o.id;
+    renderAll();
+    irPara("ordens");
+    alert("Serviço \"" + s.nome + "\" adicionado ao orçamento da OS #" + o.numero + " (" + brl(Number(s.preco) || 0) + ").");
+  });
+})();
 $("#form-veiculo").addEventListener("submit", (e) => {
   e.preventDefault();
   if (planoBloqueiaEdicao()) return;
@@ -1152,7 +1284,7 @@ $("#btn-limpar").addEventListener("click", () => {
   if (!confirm(naNuvem
     ? "Apagar TODOS os dados do app neste navegador e na nuvem? O nome da oficina será mantido."
     : "Apagar TODOS os dados do app neste navegador? O nome da oficina será mantido.")) return;
-  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], seq: 1 };
+  db = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], seq: 1 };
   ordemAberta = null;
   save(db); renderAll();
   // Garante que a nuvem também fique vazia (o save() já agenda o envio).
@@ -1303,7 +1435,7 @@ $("#btn-limpar").addEventListener("click", () => {
   renderOrdemAbas();
 })();
 
-function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
+function renderAll() { preencherSelects(); renderPainel(); renderClientes(); renderFornecedores(); renderEstetica(); renderVeiculos(); renderOrdens(); atualizarPlanoNaTela(); }
 renderAll();
 
 // Volta do pagamento (InfinitePay): o checkout devolve para o site

@@ -5,7 +5,7 @@
 // Sem configuração, o app continua só no modo local e nada quebra.
 //
 // Dados na nuvem: um documento por usuário em users/{uid}/data, com o
-// mesmo formato do localStorage ({ clientes, veiculos, ordens, fornecedores, seq }).
+// mesmo formato do localStorage ({ clientes, veiculos, ordens, fornecedores, estetica, seq }).
 // O nome da oficina, as cores e a ordem das abas continuam só neste
 // navegador (localStorage "oficina-mecanica-config").
 
@@ -93,16 +93,17 @@ function traduzirErroAuth(e) {
 }
 
 function dadosVazios(d) {
-  return !d || ((!d.clientes || d.clientes.length === 0) && (!d.veiculos || d.veiculos.length === 0) && (!d.ordens || d.ordens.length === 0) && (!d.fornecedores || d.fornecedores.length === 0));
+  return !d || ((!d.clientes || d.clientes.length === 0) && (!d.veiculos || d.veiculos.length === 0) && (!d.ordens || d.ordens.length === 0) && (!d.fornecedores || d.fornecedores.length === 0) && (!d.estetica || d.estetica.length === 0));
 }
 function normalizarDados(d) {
-  const base = { clientes: [], veiculos: [], ordens: [], fornecedores: [], seq: 1 };
+  const base = { clientes: [], veiculos: [], ordens: [], fornecedores: [], estetica: [], seq: 1 };
   if (!d || typeof d !== "object") return base;
   return {
     clientes: Array.isArray(d.clientes) ? d.clientes : [],
     veiculos: Array.isArray(d.veiculos) ? d.veiculos : [],
     ordens: Array.isArray(d.ordens) ? d.ordens : [],
     fornecedores: Array.isArray(d.fornecedores) ? d.fornecedores : [],
+    estetica: Array.isArray(d.estetica) ? d.estetica : [],
     seq: Number(d.seq) > 0 ? Number(d.seq) : 1
   };
 }

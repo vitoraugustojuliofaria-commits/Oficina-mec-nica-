@@ -43,6 +43,7 @@
   <button class="tab" data-tab="veiculos" type="button">Veículos</button>
   <button class="tab" data-tab="clientes" type="button">Clientes</button>
   <button class="tab" data-tab="fornecedores" type="button">Fornecedores</button>
+  <button class="tab" data-tab="estetica" type="button">Estética e Funilaria</button>
   <button class="tab" data-tab="configuracoes" type="button">Configurações</button>
 </nav>
 
@@ -234,6 +235,50 @@
     <div id="fornecedores-list" class="list"></div>
   </section>
 
+  <!-- ESTÉTICA E FUNILARIA -->
+  <section id="tab-estetica" class="panel">
+    <div class="section-head">
+      <h2>Estética e Funilaria</h2>
+      <button class="btn btn-primary" id="btn-novo-estetica" type="button">+ Novo serviço</button>
+    </div>
+    <form id="form-estetica" class="card form hidden">
+      <h3>Cadastrar serviço</h3>
+      <div class="row">
+        <label>Nome do serviço
+          <input type="text" id="e-nome" required placeholder="Ex.: Polimento, Martelinho de ouro, Pintura de para-choque">
+        </label>
+        <label>Categoria
+          <select id="e-categoria">
+            <option value="Estética Automotiva">Estética Automotiva</option>
+            <option value="Funilaria">Funilaria</option>
+            <option value="Pintura">Pintura</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Preço (R$)
+          <input type="number" id="e-preco" min="0" step="0.01" required placeholder="Ex.: 350.00">
+        </label>
+        <label>Duração (minutos, opcional)
+          <input type="number" id="e-duracao" min="0" step="1" placeholder="Ex.: 120">
+        </label>
+      </div>
+      <label>Descrição / observações (opcional)
+        <textarea id="e-desc" rows="2" placeholder="Ex.: polimento técnico com cera, inclui lavagem..."></textarea>
+      </label>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Salvar serviço</button>
+        <button class="btn btn-ghost" type="button" id="btn-cancelar-estetica">Cancelar</button>
+      </div>
+    </form>
+    <div class="card">
+      <label>Buscar serviço
+        <input type="search" id="busca-estetica" placeholder="Digite o nome do serviço...">
+      </label>
+    </div>
+    <div id="estetica-list" class="list"></div>
+  </section>
+
   <!-- CONFIGURAÇÕES -->
   <section id="tab-configuracoes" class="panel">
     <h2>Configurações</h2>
@@ -339,6 +384,17 @@
 </dialog>
 <div id="print-area" class="print-area" aria-hidden="true"></div>
 
+<dialog id="dialog-estetica-ordem" class="dialog-nome">
+  <h3 id="estetica-ordem-titulo">Adicionar ao orçamento</h3>
+  <label>Ordem de serviço
+    <select id="estetica-ordem-select"></select>
+  </label>
+  <p class="muted">O serviço entra no orçamento como item tipo Serviço, com quantidade 1 e o preço cadastrado. O total da ordem é recalculado na hora.</p>
+  <div class="form-actions">
+    <button class="btn btn-primary" id="btn-confirmar-estetica-ordem" type="button">Adicionar ao orçamento</button>
+    <button class="btn btn-ghost" id="btn-cancelar-estetica-ordem" type="button">Cancelar</button>
+  </div>
+</dialog>
 <dialog id="dialog-planos" class="dialog-nome dialog-planos">
   <h3>Planos e assinatura</h3>
   <p class="muted" id="planos-plano-atual" style="margin:0 0 12px">Carregando seu plano…</p>
@@ -376,6 +432,7 @@
     <li>Checklist de entrada com fotos</li>
     <li>Orçamento em PDF para mandar ao cliente</li>
     <li>Fornecedores — para trocar peça com defeito</li>
+    <li>Estética e Funilaria — serviços para adicionar ao orçamento</li>
     <li>Sincronização na nuvem entre aparelhos</li>
     <li>Suporte da oficina</li>
   </ul>
