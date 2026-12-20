@@ -296,6 +296,11 @@ if (!configurado) {
           codigo: v.codigo || (d && d.id) || "",
           tipo: v.tipo === "real" ? "real" : "porcentagem",
           valor: Number(v.valor) || 0,
+          // Desconto diferente por plano (% inteiro 0–100). null nos
+          // três = desconto único (tipo/valor), como nos cupons antigos.
+          descontoMensal: v.descontoMensal == null ? null : Math.max(0, Math.min(100, Math.round(Number(v.descontoMensal) || 0))),
+          descontoTrimestral: v.descontoTrimestral == null ? null : Math.max(0, Math.min(100, Math.round(Number(v.descontoTrimestral) || 0))),
+          descontoAnual: v.descontoAnual == null ? null : Math.max(0, Math.min(100, Math.round(Number(v.descontoAnual) || 0))),
           validade: validade && !isNaN(validade) ? validade.toISOString() : null,
           limiteUsos: v.limiteUsos == null ? null : Number(v.limiteUsos),
           usos: Number(v.usos) || 0,
@@ -316,6 +321,14 @@ if (!configurado) {
         const snap = await fsMod.getDoc(fsMod.doc(dbFirestore, "cupons", codigo));
         return snap.exists() ? cupomDoDoc(snap) : null;
       };
+      function camposDescontoPlano(dados) {
+        const pct = (x) => x == null ? null : Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
+        return {
+          descontoMensal: pct(dados.descontoMensal),
+          descontoTrimestral: pct(dados.descontoTrimestral),
+          descontoAnual: pct(dados.descontoAnual)
+        };
+      }
       window.OficinaCupons.criar = async (dados) => {
         const existente = await window.OficinaCupons.buscar(dados.codigo);
         if (existente) throw new Error("Já existe um cupom com o código " + dados.codigo + ". Escolha outro código ou exclua o antigo.");
@@ -324,6 +337,7 @@ if (!configurado) {
           codigo: dados.codigo,
           tipo: dados.tipo,
           valor: dados.valor,
+          ...camposDescontoPlano(dados),
           validade: dados.validade ? fsMod.Timestamp.fromDate(new Date(dados.validade)) : null,
           limiteUsos: dados.limiteUsos == null ? null : dados.limiteUsos,
           usos: 0,
@@ -344,6 +358,7 @@ if (!configurado) {
         await fsMod.updateDoc(fsMod.doc(dbFirestore, "cupons", codigo), {
           tipo: dados.tipo,
           valor: dados.valor,
+          ...camposDescontoPlano(dados),
           validade: dados.validade ? fsMod.Timestamp.fromDate(new Date(dados.validade)) : null,
           limiteUsos: dados.limiteUsos == null ? null : dados.limiteUsos,
           afiliadoNome: String(dados.afiliadoNome || ""),

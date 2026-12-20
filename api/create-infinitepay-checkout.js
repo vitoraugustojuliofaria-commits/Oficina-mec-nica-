@@ -56,8 +56,8 @@ module.exports = async (req, res) => {
     if (!validacao.ok) return responder(res, 400, { erro: validacao.motivo });
     opcoes = {
       cupom: codigoCupom,
-      precoCentavos: precoComCupomCentavos(cupom, plano.totalCentavos),
-      descontoCentavos: descontoCentavos(cupom, plano.totalCentavos),
+      precoCentavos: precoComCupomCentavos(cupom, plano.totalCentavos, corpo.plano),
+      descontoCentavos: descontoCentavos(cupom, plano.totalCentavos, corpo.plano),
       comissaoPct: comissaoPctDoCupom(cupom)
     };
   }

@@ -110,6 +110,10 @@ function cupomDoDocumento(codigo, dados) {
     codigo: valorCampo(f.codigo) || codigo,
     tipo: valorCampo(f.tipo) || "porcentagem",
     valor: Number(valorCampo(f.valor) || 0),
+    // Desconto diferente por plano (% inteiro ou null = modo único).
+    descontoMensal: valorCampo(f.descontoMensal) == null ? null : Number(valorCampo(f.descontoMensal)),
+    descontoTrimestral: valorCampo(f.descontoTrimestral) == null ? null : Number(valorCampo(f.descontoTrimestral)),
+    descontoAnual: valorCampo(f.descontoAnual) == null ? null : Number(valorCampo(f.descontoAnual)),
     validade: valorCampo(f.validade),
     limiteUsos: valorCampo(f.limiteUsos),
     usos: Number(valorCampo(f.usos) || 0),

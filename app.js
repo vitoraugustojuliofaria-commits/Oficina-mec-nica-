@@ -638,22 +638,50 @@ function brlValor(v) {
 // (/api/create-infinitepay-checkout) — o navegador não decide preço.
 // Preço final mínimo: R$ 1,00 (cupom de 100% não zera a cobrança).
 const PRECO_MINIMO_CUPOM = 1;
-let cupomAplicado = null; // { codigo, tipo, valor } ou null
+let cupomAplicado = null; // { codigo, tipo, valor, descontoMensal, descontoTrimestral, descontoAnual } ou null
 function normalizarCodigoCupom(codigo) {
   return String(codigo || "").trim().toUpperCase().replace(/\s+/g, "");
 }
-function descontoCupomReais(cupom, preco) {
+// Desconto diferente por plano: descontoMensal/Trimestral/Anual em %
+// (0–100). Cupom antigo, sem esses campos, vale igual em todos.
+const CAMPO_DESCONTO_PLANO = { mensal: "descontoMensal", trimestral: "descontoTrimestral", anual: "descontoAnual" };
+function pctDescontoPlano(cupom, planoId) {
+  const campo = CAMPO_DESCONTO_PLANO[planoId];
+  if (!campo || !cupom || cupom[campo] == null) return null;
+  const pct = Math.round(Number(cupom[campo]));
+  return isNaN(pct) ? null : Math.max(0, Math.min(100, pct));
+}
+function cupomPorPlano(cupom) {
+  return Object.keys(CAMPO_DESCONTO_PLANO).some((id) => pctDescontoPlano(cupom, id) != null);
+}
+function descontoCupomReais(cupom, preco, planoId) {
   if (!cupom || !(preco > 0)) return 0;
-  const valor = Math.round(Number(cupom.valor) || 0);
-  let desconto = cupom.tipo === "porcentagem"
-    ? Math.round(preco * Math.min(100, valor)) / 100
-    : valor;
+  const pctPlano = pctDescontoPlano(cupom, planoId);
+  let desconto;
+  if (pctPlano != null) {
+    desconto = Math.round(preco * pctPlano) / 100;
+  } else {
+    const valor = Math.round(Number(cupom.valor) || 0);
+    desconto = cupom.tipo === "porcentagem"
+      ? Math.round(preco * Math.min(100, valor)) / 100
+      : valor;
+  }
   return Math.min(desconto, Math.max(0, preco - PRECO_MINIMO_CUPOM));
 }
-function precoComCupom(cupom, preco) {
-  return Math.round((preco - descontoCupomReais(cupom, preco)) * 100) / 100;
+function precoComCupom(cupom, preco, planoId) {
+  return Math.round((preco - descontoCupomReais(cupom, preco, planoId)) * 100) / 100;
 }
-function textoDescontoCupom(cupom) {
+// Sem planoId: resumo do cupom (lista do admin). Com planoId: o
+// desconto daquele plano, para a tela de planos do cliente.
+function textoDescontoCupom(cupom, planoId) {
+  if (cupomPorPlano(cupom)) {
+    if (planoId && PLANOS[planoId]) {
+      return (pctDescontoPlano(cupom, planoId) || 0) + "% de desconto no " + PLANOS[planoId].nome;
+    }
+    return (pctDescontoPlano(cupom, "mensal") || 0) + "% / " +
+      (pctDescontoPlano(cupom, "trimestral") || 0) + "% / " +
+      (pctDescontoPlano(cupom, "anual") || 0) + "% por plano (Mensal / Trimestral / Anual)";
+  }
   return cupom.tipo === "porcentagem" ? cupom.valor + "% de desconto" : brlValor(cupom.valor) + " de desconto";
 }
 // Redesenha preço e botão de cada plano, com ou sem cupom aplicado,
@@ -670,14 +698,24 @@ function renderPrecosPlanos() {
       if (btn && !btn.disabled) btn.textContent = "Pagar com InfinitePay — " + brlPlano(plano.total);
       return;
     }
-    const desconto = descontoCupomReais(cupomAplicado, plano.total);
-    const final = precoComCupom(cupomAplicado, plano.total);
+    const desconto = descontoCupomReais(cupomAplicado, plano.total, planoId);
+    const final = precoComCupom(cupomAplicado, plano.total, planoId);
+    if (desconto <= 0) {
+      if (precoEl) precoEl.innerHTML = brlPlano(plano.total) + ' <span class="muted">no total</span>';
+      if (infoEl) {
+        infoEl.textContent = "O cupom " + cupomAplicado.codigo + " não dá desconto no plano " + plano.nome +
+          ". Você paga " + brlValor(plano.total) + " e usa o Premium por " + plano.duracao + ".";
+        infoEl.classList.remove("hidden");
+      }
+      if (btn && !btn.disabled) btn.textContent = "Pagar com InfinitePay — " + brlPlano(plano.total);
+      return;
+    }
     if (precoEl) {
       precoEl.innerHTML = "<s>" + brlValor(plano.total) + "</s> " + brlValor(final) +
         ' <span class="muted">no total, com o cupom ' + esc(cupomAplicado.codigo) + "</span>";
     }
     if (infoEl) {
-      infoEl.textContent = "Cupom " + cupomAplicado.codigo + " (" + textoDescontoCupom(cupomAplicado) + "): −" +
+      infoEl.textContent = "Cupom " + cupomAplicado.codigo + " (" + textoDescontoCupom(cupomAplicado, planoId) + "): −" +
         brlValor(desconto) + ". Você paga " + brlValor(final) + " e usa o Premium por " + plano.duracao + ".";
       infoEl.classList.remove("hidden");
     }
@@ -718,9 +756,16 @@ async function aplicarCupomPlanos() {
       msgCupomPlanos("Este cupom já atingiu o limite de usos.");
       return;
     }
-    cupomAplicado = { codigo: cupom.codigo, tipo: cupom.tipo, valor: cupom.valor };
+    cupomAplicado = {
+      codigo: cupom.codigo, tipo: cupom.tipo, valor: cupom.valor,
+      descontoMensal: cupom.descontoMensal, descontoTrimestral: cupom.descontoTrimestral,
+      descontoAnual: cupom.descontoAnual
+    };
     renderPrecosPlanos();
-    msgCupomPlanos("Cupom " + cupom.codigo + " aplicado: " + textoDescontoCupom(cupom) + " em qualquer plano. Confira o preço final em cada plano antes de pagar.");
+    msgCupomPlanos(cupomPorPlano(cupom)
+      ? "Cupom " + cupom.codigo + " aplicado: o desconto muda por plano — " + textoDescontoCupom(cupom) +
+        ". Confira o preço final em cada plano antes de pagar."
+      : "Cupom " + cupom.codigo + " aplicado: " + textoDescontoCupom(cupom) + " em qualquer plano. Confira o preço final em cada plano antes de pagar.");
   } catch (e) {
     msgCupomPlanos("Não foi possível conferir o cupom agora. Tente de novo ou compre sem cupom.");
   }
@@ -937,9 +982,10 @@ function statusCupom(c) {
 // Comissão em % sobre o valor final pago pelo cliente (já com o
 // desconto). Tudo em centavos, igual ao servidor (api/_cupom.js).
 const TAXA_CARTAO_ESTIMATIVA = 0.042; // ~4,20% D+1 na InfinitePay (estimativa)
-function contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos) {
+function contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos, pctPlano) {
   const desconto = Math.min(
-    tipo === "porcentagem" ? Math.round(precoCentavos * Math.min(100, valor) / 100) : valor * 100,
+    pctPlano != null ? Math.round(precoCentavos * Math.max(0, Math.min(100, pctPlano)) / 100)
+      : tipo === "porcentagem" ? Math.round(precoCentavos * Math.min(100, valor) / 100) : valor * 100,
     Math.max(0, precoCentavos - PRECO_MINIMO_CUPOM * 100)
   );
   const paga = precoCentavos - desconto;
@@ -954,29 +1000,56 @@ function contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos) {
 function brlCentavos(c) { return brlValor((Number(c) || 0) / 100); }
 // Simulador ao vivo no formulário: mostra, plano a plano, quanto o
 // cliente paga, quanto ganha quem divulga e quanto sobra.
+// Lê o modo de desconto do formulário do admin: "unico" (tipo/valor)
+// ou "porPlano" (uma % para Mensal, Trimestral e Anual).
+function modoDescontoFormulario() {
+  const el = document.getElementById("cupom-modo-desconto");
+  return el && el.value === "porPlano" ? "porPlano" : "unico";
+}
+function pctFormularioPlano(planoId) {
+  const el = document.getElementById("cupom-desconto-" + planoId);
+  const texto = el ? el.value.trim() : "";
+  if (texto === "") return null;
+  const pct = Math.round(Number(texto));
+  return isNaN(pct) ? null : pct;
+}
+function atualizarModoDescontoFormulario() {
+  const porPlano = modoDescontoFormulario() === "porPlano";
+  const unico = document.getElementById("cupom-desconto-unico");
+  const planos = document.getElementById("cupom-desconto-por-plano");
+  if (unico) unico.classList.toggle("hidden", porPlano);
+  if (planos) planos.classList.toggle("hidden", !porPlano);
+}
 function renderSimuladorCupom() {
   const caixa = document.getElementById("cupom-simulador");
   if (!caixa) return;
+  const porPlano = modoDescontoFormulario() === "porPlano";
   const tipo = document.getElementById("cupom-tipo").value === "real" ? "real" : "porcentagem";
   const valor = Math.round(Number(document.getElementById("cupom-valor").value) || 0);
   const comissaoPct = Math.round(Number(document.getElementById("cupom-comissao").value) || 0);
   const nome = document.getElementById("cupom-afiliado").value.trim() || "Quem divulga";
-  if (valor < 1) {
+  const temDesconto = porPlano
+    ? Object.keys(PLANOS).some((id) => (pctFormularioPlano(id) || 0) > 0)
+    : valor >= 1;
+  if (!temDesconto) {
     caixa.innerHTML = "<h5>Simular a conta</h5><p class=\"muted\">Digite o desconto" +
-      (comissaoPct > 0 ? " e a comissão" : "") + " e a conta de cada plano aparece aqui.</p>";
+      (porPlano ? " de cada plano" : "") + (comissaoPct > 0 ? " e a comissão" : "") +
+      " e a conta de cada plano aparece aqui.</p>";
     return;
   }
   let aviso = "";
   const linhas = Object.keys(PLANOS).map((planoId) => {
     const plano = PLANOS[planoId];
     const precoCentavos = Math.round(plano.total * 100);
-    const c = contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos);
+    const pctPlano = porPlano ? (pctFormularioPlano(planoId) || 0) : null;
+    const c = contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos, pctPlano);
     if (c.sobraPix <= 0) aviso = "⚠️ Atenção: com esses valores não sobra nada pra você no Pix. Diminua o desconto ou a comissão.";
     else if (!aviso && c.sobraPix < precoCentavos * 0.3) aviso = "⚠️ Atenção: desconto + comissão comem quase tudo — sobra menos de 30% do preço. Veja se compensa.";
     const comissaoTxt = comissaoPct > 0
       ? " · " + esc(nome) + " ganha " + brlCentavos(c.comissao) + " (" + comissaoPct + "%)"
       : "";
-    return "<p><strong>" + plano.nome + "</strong> (" + brlValor(plano.total) + "): cliente paga <strong>" +
+    return "<p><strong>" + plano.nome + "</strong> (" + brlValor(plano.total) +
+      (porPlano ? ", −" + pctPlano + "%" : "") + "): cliente paga <strong>" +
       brlCentavos(c.paga) + "</strong>" + comissaoTxt +
       " · sobra pra você <strong>" + brlCentavos(c.sobraPix) + "</strong> no Pix" +
       " (no cartão, estimativa " + brlCentavos(c.sobraCartao) + ")</p>";
@@ -1050,8 +1123,13 @@ function preencherFormularioCupom(c) {
   const codigoEl = document.getElementById("cupom-codigo");
   codigoEl.value = c.codigo;
   codigoEl.readOnly = true;
+  document.getElementById("cupom-modo-desconto").value = cupomPorPlano(c) ? "porPlano" : "unico";
   document.getElementById("cupom-tipo").value = c.tipo;
   document.getElementById("cupom-valor").value = c.valor;
+  document.getElementById("cupom-desconto-mensal").value = c.descontoMensal == null ? "" : c.descontoMensal;
+  document.getElementById("cupom-desconto-trimestral").value = c.descontoTrimestral == null ? "" : c.descontoTrimestral;
+  document.getElementById("cupom-desconto-anual").value = c.descontoAnual == null ? "" : c.descontoAnual;
+  atualizarModoDescontoFormulario();
   document.getElementById("cupom-afiliado").value = c.afiliadoNome || "";
   document.getElementById("cupom-comissao").value = c.comissaoPct > 0 ? c.comissaoPct : "";
   document.getElementById("cupom-validade").value = c.validade ? c.validade.slice(0, 10) : "";
@@ -1070,6 +1148,7 @@ function sairEdicaoCupom(form) {
   document.getElementById("btn-salvar-cupom").textContent = "Criar cupom";
   document.getElementById("btn-cancelar-edicao-cupom").classList.add("hidden");
   if (form) form.reset();
+  atualizarModoDescontoFormulario();
   renderSimuladorCupom();
 }
 (function () {
@@ -1080,8 +1159,12 @@ function sairEdicaoCupom(form) {
     const msg = document.getElementById("cupons-msg");
     const dizer = (t) => { if (msg) msg.textContent = t; };
     const codigo = normalizarCodigoCupom(document.getElementById("cupom-codigo").value);
-    const tipo = document.getElementById("cupom-tipo").value === "real" ? "real" : "porcentagem";
-    const valor = Math.round(Number(document.getElementById("cupom-valor").value));
+    const porPlano = modoDescontoFormulario() === "porPlano";
+    let tipo = document.getElementById("cupom-tipo").value === "real" ? "real" : "porcentagem";
+    let valor = Math.round(Number(document.getElementById("cupom-valor").value));
+    const descontoMensal = porPlano ? pctFormularioPlano("mensal") : null;
+    const descontoTrimestral = porPlano ? pctFormularioPlano("trimestral") : null;
+    const descontoAnual = porPlano ? pctFormularioPlano("anual") : null;
     const validadeData = document.getElementById("cupom-validade").value;
     const limiteTexto = document.getElementById("cupom-limite").value.trim();
     const limiteUsos = limiteTexto === "" ? null : Math.round(Number(limiteTexto));
@@ -1093,13 +1176,29 @@ function sairEdicaoCupom(form) {
       dizer("Código inválido: use de 3 a 20 letras e números, sem espaços (ex.: OFICINA10).");
       return;
     }
-    if (!Number.isInteger(valor) || valor < 1) {
-      dizer("Valor do desconto inválido: digite um número inteiro maior que zero.");
-      return;
-    }
-    if (tipo === "porcentagem" && valor > 100) {
-      dizer("Desconto em porcentagem vai até 100%. Para desconto maior, use o tipo Valor em R$.");
-      return;
+    if (porPlano) {
+      const pcts = [descontoMensal, descontoTrimestral, descontoAnual];
+      if (pcts.some((p) => p == null || !Number.isInteger(p) || p < 0 || p > 100)) {
+        dizer("Desconto por plano inválido: preencha Mensal, Trimestral e Anual com números inteiros de 0 a 100 (%). Use 0 no plano sem desconto.");
+        return;
+      }
+      if (!pcts.some((p) => p > 0)) {
+        dizer("Desconto por plano inválido: pelo menos um plano precisa ter desconto maior que zero.");
+        return;
+      }
+      // tipo/valor ficam só como reserva para versão antiga do app;
+      // quem manda no cálculo são os três campos por plano.
+      tipo = "porcentagem";
+      valor = Math.max(descontoMensal, descontoTrimestral, descontoAnual);
+    } else {
+      if (!Number.isInteger(valor) || valor < 1) {
+        dizer("Valor do desconto inválido: digite um número inteiro maior que zero.");
+        return;
+      }
+      if (tipo === "porcentagem" && valor > 100) {
+        dizer("Desconto em porcentagem vai até 100%. Para desconto maior, use o tipo Valor em R$.");
+        return;
+      }
     }
     if (!Number.isInteger(comissaoPct) || comissaoPct < 0 || comissaoPct > 100) {
       dizer("Comissão inválida: digite um número inteiro de 0 a 100 (%), ou deixe vazio para cupom sem comissão.");
@@ -1116,7 +1215,8 @@ function sairEdicaoCupom(form) {
       if (isNaN(fim)) { dizer("Data de validade inválida."); return; }
       validade = fim.toISOString();
     }
-    const dados = { codigo, tipo, valor, validade, limiteUsos, afiliadoNome, comissaoPct };
+    const dados = { codigo, tipo, valor, descontoMensal, descontoTrimestral, descontoAnual, validade, limiteUsos, afiliadoNome, comissaoPct };
+    const resumoDesconto = textoDescontoCupom(dados) + (porPlano ? "" : " em qualquer plano");
     const resumoAfiliado = comissaoPct > 0
       ? " Quem divulga (" + (afiliadoNome || "sem nome") + ") ganha " + comissaoPct + "% de cada venda com esse cupom."
       : "";
@@ -1124,12 +1224,13 @@ function sairEdicaoCupom(form) {
     try {
       if (cupomEditando) {
         await window.OficinaCupons.atualizar(cupomEditando, dados);
-        dizer("Cupom " + codigo + " atualizado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano." + resumoAfiliado);
+        dizer("Cupom " + codigo + " atualizado: " + resumoDesconto + "." + resumoAfiliado);
         sairEdicaoCupom(form);
       } else {
         await window.OficinaCupons.criar(dados);
-        dizer("Cupom " + codigo + " criado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano. É só passar o código para o cliente digitar na tela de planos." + resumoAfiliado);
+        dizer("Cupom " + codigo + " criado: " + resumoDesconto + ". É só passar o código para o cliente digitar na tela de planos." + resumoAfiliado);
         form.reset();
+        atualizarModoDescontoFormulario();
         renderSimuladorCupom();
       }
       renderListaCupons();
@@ -1138,10 +1239,14 @@ function sairEdicaoCupom(form) {
         " Se for erro de permissão, publique as regras novas no Firebase Console (Banco de dados Firestore > Regras > Publicar).");
     }
   });
-  ["cupom-tipo", "cupom-valor", "cupom-afiliado", "cupom-comissao"].forEach((id) => {
+  ["cupom-tipo", "cupom-valor", "cupom-afiliado", "cupom-comissao",
+   "cupom-desconto-mensal", "cupom-desconto-trimestral", "cupom-desconto-anual"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) { el.addEventListener("input", renderSimuladorCupom); el.addEventListener("change", renderSimuladorCupom); }
   });
+  const modoEl = document.getElementById("cupom-modo-desconto");
+  if (modoEl) modoEl.addEventListener("change", () => { atualizarModoDescontoFormulario(); renderSimuladorCupom(); });
+  atualizarModoDescontoFormulario();
   const btnCancelar = document.getElementById("btn-cancelar-edicao-cupom");
   if (btnCancelar) btnCancelar.addEventListener("click", () => sairEdicaoCupom(form));
   renderSimuladorCupom();

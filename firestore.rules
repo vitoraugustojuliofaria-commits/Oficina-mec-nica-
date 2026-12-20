@@ -12,7 +12,8 @@ rules_version = '2';
 //
 // Cupons (coleção "cupons", um documento por código, id = código em
 // maiúsculas, campos: codigo, tipo, valor, validade, limiteUsos, usos,
-// ativo, criadoEm, criadoPor, afiliadoNome, comissaoPct,
+// ativo, criadoEm, criadoPor, descontoMensal, descontoTrimestral,
+// descontoAnual (% por plano, opcionais), afiliadoNome, comissaoPct,
 // vendasCentavos, comissaoCentavos, comissaoPagaCentavos,
 // comissaoPagaEm, pagamentosComissao):
 // - qualquer usuário logado pode LER um cupom pelo código (para aplicar

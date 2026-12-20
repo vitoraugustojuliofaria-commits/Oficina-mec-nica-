@@ -536,12 +536,20 @@
     </div>
     <div class="card config-cupons hidden" id="card-cupons">
       <h3 style="margin:0">Cupons de desconto (administrador)</h3>
-      <p class="muted" style="margin:0">Crie cupons para o cliente usar na tela de planos. O desconto vale para qualquer plano (Mensal, Trimestral ou Anual) e o preço final nunca fica abaixo de R$ 1,00. Para cupom de divulgação, preencha quem divulga e a comissão dele — a conta aparece embaixo, ao vivo. Só você vê esta área.</p>
+      <p class="muted" style="margin:0">Crie cupons para o cliente usar na tela de planos. O desconto pode ser o mesmo em todos os planos ou diferente por plano (ex.: 5% no Mensal, 10% no Trimestral e 15% no Anual), e o preço final nunca fica abaixo de R$ 1,00. Para cupom de divulgação, preencha quem divulga e a comissão dele — a conta aparece embaixo, ao vivo. Só você vê esta área.</p>
       <form id="form-cupom" class="form">
         <div class="row">
           <label>Código do cupom
             <input id="cupom-codigo" required maxlength="20" placeholder="Ex.: OFICINA10" autocomplete="off" style="text-transform:uppercase">
           </label>
+          <label>Como é o desconto?
+            <select id="cupom-modo-desconto">
+              <option value="unico">Mesmo desconto em todos os planos</option>
+              <option value="porPlano">Desconto diferente por plano</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" id="cupom-desconto-unico">
           <label>Tipo de desconto
             <select id="cupom-tipo">
               <option value="porcentagem">Porcentagem (%)</option>
@@ -549,7 +557,18 @@
             </select>
           </label>
           <label>Valor do desconto
-            <input id="cupom-valor" type="number" required min="1" step="1" placeholder="Ex.: 10">
+            <input id="cupom-valor" type="number" min="1" step="1" placeholder="Ex.: 10">
+          </label>
+        </div>
+        <div class="row hidden" id="cupom-desconto-por-plano">
+          <label>Desconto no Mensal (%)
+            <input id="cupom-desconto-mensal" type="number" min="0" max="100" step="1" placeholder="Ex.: 5">
+          </label>
+          <label>Desconto no Trimestral (%)
+            <input id="cupom-desconto-trimestral" type="number" min="0" max="100" step="1" placeholder="Ex.: 10">
+          </label>
+          <label>Desconto no Anual (%)
+            <input id="cupom-desconto-anual" type="number" min="0" max="100" step="1" placeholder="Ex.: 15">
           </label>
         </div>
         <div class="row">
