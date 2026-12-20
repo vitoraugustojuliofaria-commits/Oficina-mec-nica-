@@ -18,7 +18,8 @@
 // INFINITE_PAY_HANDLE (obrigatória — a InfiniteTag, sem "$") e
 // INFINITE_PAY_API_KEY (opcional — começa com inchk_; sem ela, o link
 // é criado só com a handle; com ela, o link vira pagamento único).
-const { escreverAssinatura } = require("./_firestore");
+const crypto = require("crypto");
+const { escreverAssinatura, registrarUsoCupom } = require("./_firestore");
 
 const API_BASE = "https://api.checkout.infinitepay.io";
 const SITE = "https://oficina-mecanica-gestao.vercel.app";
@@ -43,35 +44,84 @@ function cabecalhos() {
 }
 
 // order_nsu carrega o plano e o e-mail da conta, para o webhook (que
-// não traz o e-mail) conseguir liberar a assinatura certa. Formato:
-// OM-<plano>-<e-mail em base64url>-<aleatório>
-function codificarPedido(planoId, email) {
-  const b64 = Buffer.from(String(email).trim().toLowerCase(), "utf8")
-    .toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// não traz o e-mail) conseguir liberar a assinatura certa.
+// Sem cupom, formato antigo: OM-<plano>-<e-mail em base64url>-<aleatório>
+// Com cupom, formato novo (separador ".", porque base64url pode ter "-"):
+// OM2.<plano>.<e-mail b64url>.<cupom b64url>.<preço em centavos>.<assinatura>.<aleatório>
+// A assinatura é HMAC com segredo do servidor (a conta de serviço do
+// Firebase ou a chave da InfinitePay): sem ela, ninguém consegue forjar
+// um pedido com preço descontado — o valor cobrado tem que bater com o
+// preço assinado aqui.
+function b64url(texto) {
+  return Buffer.from(String(texto), "utf8").toString("base64")
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function deB64url(texto) {
+  return Buffer.from(String(texto).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+function segredoPedido() {
+  return String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.INFINITE_PAY_API_KEY || "");
+}
+function assinarPedido(planoId, email, cupom, precoCentavos) {
+  const segredo = segredoPedido();
+  if (!segredo) return "";
+  return crypto.createHmac("sha256", segredo)
+    .update([planoId, String(email).toLowerCase(), cupom || "", String(precoCentavos)].join("|"))
+    .digest("hex").slice(0, 24);
+}
+function codificarPedido(planoId, email, cupom, precoCentavos) {
   const aleatorio = Math.random().toString(36).slice(2, 8);
-  return "OM-" + planoId + "-" + b64 + "-" + aleatorio;
+  const emailLimpo = String(email).trim().toLowerCase();
+  if (!cupom) return "OM-" + planoId + "-" + b64url(emailLimpo) + "-" + aleatorio;
+  const preco = Math.round(Number(precoCentavos) || 0);
+  const assinatura = assinarPedido(planoId, emailLimpo, cupom, preco);
+  if (!assinatura) throw new Error("Pagamento com cupom ainda não configurado no servidor. Fale com a oficina.");
+  return ["OM2", planoId, b64url(emailLimpo), b64url(cupom), String(preco), assinatura, aleatorio].join(".");
 }
 
 function decodificarPedido(orderNsu) {
   try {
-    const partes = String(orderNsu || "").split("-");
+    const texto = String(orderNsu || "");
+    if (texto.startsWith("OM2.")) {
+      const partes = texto.split(".");
+      if (partes.length !== 7) return null;
+      const planoId = partes[1];
+      if (!PLANOS[planoId]) return null;
+      const email = deB64url(partes[2]).toLowerCase();
+      const cupom = deB64url(partes[3]).toUpperCase();
+      const precoCentavos = Number(partes[4]);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+      if (!/^[A-Z0-9]{3,20}$/.test(cupom)) return null;
+      if (!Number.isInteger(precoCentavos) || precoCentavos <= 0) return null;
+      const esperada = assinarPedido(planoId, email, cupom, precoCentavos);
+      if (!esperada || esperada !== partes[5]) return null;
+      return { planoId, email, plano: PLANOS[planoId], cupom, precoCentavos };
+    }
+    const partes = texto.split("-");
     if (partes.length < 4 || partes[0] !== "OM") return null;
     const planoId = partes[1];
     if (!PLANOS[planoId]) return null;
-    const email = Buffer.from(partes[2].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    const email = deB64url(partes[2]);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
-    return { planoId, email: email.toLowerCase(), plano: PLANOS[planoId] };
+    return { planoId, email: email.toLowerCase(), plano: PLANOS[planoId], cupom: null, precoCentavos: PLANOS[planoId].totalCentavos };
   } catch (e) { return null; }
 }
 
 // Cria o link de checkout na InfinitePay. Devolve { url, order_nsu }.
-async function criarLink(planoId, email) {
+// opcoes.cupom / opcoes.precoCentavos: preço já calculado e validado
+// no servidor (api/create-infinitepay-checkout.js) — nunca vem do navegador.
+async function criarLink(planoId, email, opcoes) {
   const handle = lerHandle();
   const plano = PLANOS[planoId];
-  const orderNsu = codificarPedido(planoId, email);
+  const cupom = opcoes && opcoes.cupom ? String(opcoes.cupom) : null;
+  const precoCentavos = cupom ? Math.round(Number(opcoes.precoCentavos) || 0) : plano.totalCentavos;
+  if (cupom && precoCentavos <= 0) throw new Error("Preço com cupom inválido.");
+  const orderNsu = codificarPedido(planoId, email, cupom, precoCentavos);
+  const descricao = "Oficina Mecânica — Plano " + plano.nome + " (" + plano.duracao + ")" +
+    (cupom ? " com cupom " + cupom : "");
   const corpo = {
     handle,
-    items: [{ description: "Oficina Mecânica — Plano " + plano.nome + " (" + plano.duracao + ")", price: plano.totalCentavos, quantity: 1 }],
+    items: [{ description: descricao, price: precoCentavos, quantity: 1 }],
     order_nsu: orderNsu,
     redirect_url: SITE + "/?pagamento=aprovado",
     webhook_url: SITE + "/api/webhook/infinitepay",
@@ -122,12 +172,25 @@ async function confirmarELiberar({ order_nsu, transaction_nsu, slug }) {
   if (!dados || dados.paid !== true) return { liberada: false, motivo: "Pagamento não confirmado." };
   // amount é o valor original da cobrança, em centavos. paid_amount pode
   // ser maior (parcelamento com taxas repassadas) — não exige igualdade.
-  if (dados.amount != null && Number(dados.amount) !== pedido.plano.totalCentavos) {
-    console.error("InfinitePay: valor diferente do plano", dados.amount, pedido.plano.totalCentavos, order_nsu);
+  // Com cupom, o valor esperado é o preço descontado assinado no
+  // order_nsu na criação do link; os dias liberados são sempre os do
+  // plano, mesmo pagando menos com cupom.
+  const precoEsperado = pedido.precoCentavos != null ? pedido.precoCentavos : pedido.plano.totalCentavos;
+  if (dados.amount != null && Number(dados.amount) !== precoEsperado) {
+    console.error("InfinitePay: valor diferente do esperado", dados.amount, precoEsperado, order_nsu);
     return { liberada: false, motivo: "Valor do pagamento diferente do plano." };
   }
   const resultado = await escreverAssinatura(pedido.email, pedido.plano.dias, "infinitepay");
-  return { liberada: true, email: resultado.email, expiraEm: resultado.expiraEm };
+  // Conta o uso do cupom uma única vez por pedido. Se falhar, a
+  // assinatura já liberada não é desfeita — só registra no log.
+  if (pedido.cupom) {
+    try {
+      await registrarUsoCupom(pedido.cupom, order_nsu, pedido.email);
+    } catch (e) {
+      console.error("InfinitePay: falha ao registrar uso do cupom", pedido.cupom, order_nsu, e);
+    }
+  }
+  return { liberada: true, email: resultado.email, expiraEm: resultado.expiraEm, cupom: pedido.cupom || null };
 }
 
 module.exports = { PLANOS, SITE, criarLink, consultarPagamento, confirmarELiberar, decodificarPedido, codificarPedido };

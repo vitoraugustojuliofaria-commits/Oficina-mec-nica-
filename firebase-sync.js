@@ -57,6 +57,18 @@ window.OficinaAssinatura = {
   listar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
   recarregar() { return Promise.resolve(window.OficinaAssinatura.estado); }
 };
+// Cupons de desconto da assinatura (coleção "cupons", id = código em
+// maiúsculas). Só o administrador cria/lista/ativa/exclui; qualquer
+// conta logada pode ler um cupom pelo código para aplicar nos planos
+// (regras em firestore.rules). Sem login na nuvem, nada disso funciona
+// e o app mostra a mensagem em português.
+window.OficinaCupons = {
+  criar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  listar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  alternarAtivo() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  excluir() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  buscar() { return Promise.reject(new Error("Login na nuvem não configurado.")); }
+};
 function definirPlano(estado, salvar = true) {
   window.OficinaAssinatura.estado = estado;
   if (salvar) salvarPlanoCache(estado);
@@ -270,6 +282,55 @@ if (!configurado) {
         });
         lista.sort((a, b) => (a.email || "").localeCompare(b.email || ""));
         return lista;
+      };
+      // Cupons: mesma proteção das assinaturas (só o admin escreve).
+      function cupomDoDoc(d) {
+        const v = (d && typeof d.data === "function" ? d.data() : d) || {};
+        const validade = v.validade && typeof v.validade.toDate === "function"
+          ? v.validade.toDate() : (v.validade ? new Date(v.validade) : null);
+        return {
+          codigo: v.codigo || (d && d.id) || "",
+          tipo: v.tipo === "real" ? "real" : "porcentagem",
+          valor: Number(v.valor) || 0,
+          validade: validade && !isNaN(validade) ? validade.toISOString() : null,
+          limiteUsos: v.limiteUsos == null ? null : Number(v.limiteUsos),
+          usos: Number(v.usos) || 0,
+          ativo: v.ativo !== false
+        };
+      }
+      window.OficinaCupons.buscar = async (codigo) => {
+        const snap = await fsMod.getDoc(fsMod.doc(dbFirestore, "cupons", codigo));
+        return snap.exists() ? cupomDoDoc(snap) : null;
+      };
+      window.OficinaCupons.criar = async (dados) => {
+        const existente = await window.OficinaCupons.buscar(dados.codigo);
+        if (existente) throw new Error("Já existe um cupom com o código " + dados.codigo + ". Escolha outro código ou exclua o antigo.");
+        const admin = window.OficinaFirebase.usuario;
+        await fsMod.setDoc(fsMod.doc(dbFirestore, "cupons", dados.codigo), {
+          codigo: dados.codigo,
+          tipo: dados.tipo,
+          valor: dados.valor,
+          validade: dados.validade ? fsMod.Timestamp.fromDate(new Date(dados.validade)) : null,
+          limiteUsos: dados.limiteUsos == null ? null : dados.limiteUsos,
+          usos: 0,
+          ativo: true,
+          criadoEm: fsMod.serverTimestamp(),
+          criadoPor: (admin && admin.email) || ADMIN_EMAIL
+        });
+        return dados.codigo;
+      };
+      window.OficinaCupons.listar = async () => {
+        const snap = await fsMod.getDocs(fsMod.collection(dbFirestore, "cupons"));
+        const lista = [];
+        snap.forEach((d) => lista.push(cupomDoDoc(d)));
+        lista.sort((a, b) => a.codigo.localeCompare(b.codigo));
+        return lista;
+      };
+      window.OficinaCupons.alternarAtivo = async (codigo, ativo) => {
+        await fsMod.updateDoc(fsMod.doc(dbFirestore, "cupons", codigo), { ativo: !!ativo });
+      };
+      window.OficinaCupons.excluir = async (codigo) => {
+        await fsMod.deleteDoc(fsMod.doc(dbFirestore, "cupons", codigo));
       };
       window.OficinaAssinatura.recarregar = async () => {
         const u = window.OficinaFirebase.usuario;

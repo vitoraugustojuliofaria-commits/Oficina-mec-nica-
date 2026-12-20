@@ -534,6 +534,40 @@
       <h4>Assinaturas liberadas</h4>
       <div id="assinaturas-lista" class="list"></div>
     </div>
+    <div class="card config-cupons hidden" id="card-cupons">
+      <h3 style="margin:0">Cupons de desconto (administrador)</h3>
+      <p class="muted" style="margin:0">Crie cupons para o cliente usar na tela de planos. O desconto vale para qualquer plano (Mensal, Trimestral ou Anual) e o preço final nunca fica abaixo de R$ 1,00. Só você vê esta área.</p>
+      <form id="form-cupom" class="form">
+        <div class="row">
+          <label>Código do cupom
+            <input id="cupom-codigo" required maxlength="20" placeholder="Ex.: OFICINA10" autocomplete="off" style="text-transform:uppercase">
+          </label>
+          <label>Tipo de desconto
+            <select id="cupom-tipo">
+              <option value="porcentagem">Porcentagem (%)</option>
+              <option value="real">Valor em R$</option>
+            </select>
+          </label>
+          <label>Valor do desconto
+            <input id="cupom-valor" type="number" required min="1" step="1" placeholder="Ex.: 10">
+          </label>
+        </div>
+        <div class="row">
+          <label>Validade (opcional)
+            <input id="cupom-validade" type="date">
+          </label>
+          <label>Limite de usos (opcional)
+            <input id="cupom-limite" type="number" min="1" step="1" placeholder="Sem limite">
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Criar cupom</button>
+        </div>
+      </form>
+      <p id="cupons-msg" class="login-msg"></p>
+      <h4>Cupons criados</h4>
+      <div id="cupons-lista" class="list"></div>
+    </div>
     <div class="card config-conta">
       <h3 style="margin:0">Conta — login na nuvem</h3>
       <p class="muted" id="conta-status" style="margin:0">Login na nuvem ainda não configurado — seus dados continuam salvos só neste navegador</p>
@@ -579,24 +613,37 @@
   <h3>Planos e assinatura</h3>
   <p class="muted" id="planos-plano-atual" style="margin:0 0 12px">Carregando seu plano…</p>
 
+  <div class="cupom-aplicar">
+    <label for="planos-cupom-codigo"><strong>Tem um cupom?</strong></label>
+    <div class="cupom-aplicar-linha">
+      <input id="planos-cupom-codigo" maxlength="20" placeholder="Digite o código do cupom" autocomplete="off" style="text-transform:uppercase">
+      <button class="btn btn-ghost" id="btn-aplicar-cupom" type="button">Aplicar cupom</button>
+      <button class="btn btn-ghost hidden" id="btn-remover-cupom" type="button">Remover</button>
+    </div>
+    <p id="planos-cupom-msg" class="login-msg"></p>
+  </div>
+
   <div class="planos-grid">
     <div class="card plano-card">
       <h4>Mensal</h4>
-      <p class="plano-preco">R$ 30 <span class="muted">no total</span></p>
+      <p class="plano-preco" id="plano-preco-mensal">R$ 30 <span class="muted">no total</span></p>
+      <p class="plano-cupom-info hidden" id="plano-cupom-info-mensal"></p>
       <p class="muted">R$ 30 por mês · dura 30 dias · sem desconto</p>
       <p>Você paga R$ 30 e usa o Premium por 1 mês.</p>
       <button class="btn btn-primary" data-assinar-plano="mensal" type="button">Pagar com InfinitePay — R$ 30</button>
     </div>
     <div class="card plano-card plano-destaque">
       <h4>Trimestral</h4>
-      <p class="plano-preco">R$ 81 <span class="muted">no total</span></p>
+      <p class="plano-preco" id="plano-preco-trimestral">R$ 81 <span class="muted">no total</span></p>
+      <p class="plano-cupom-info hidden" id="plano-cupom-info-trimestral"></p>
       <p class="muted">R$ 27 por mês · dura 90 dias</p>
       <p><strong>10% de desconto — você economiza R$ 9.</strong><br>Sem o desconto, 3 meses custariam R$ 90 (3 × R$ 30).</p>
       <button class="btn btn-primary" data-assinar-plano="trimestral" type="button">Pagar com InfinitePay — R$ 81</button>
     </div>
     <div class="card plano-card">
       <h4>Anual</h4>
-      <p class="plano-preco">R$ 288 <span class="muted">no total</span></p>
+      <p class="plano-preco" id="plano-preco-anual">R$ 288 <span class="muted">no total</span></p>
+      <p class="plano-cupom-info hidden" id="plano-cupom-info-anual"></p>
       <p class="muted">R$ 24 por mês · dura 1 ano</p>
       <p><strong>20% de desconto — você economiza R$ 72.</strong><br>Sem o desconto, 12 meses custariam R$ 360 (12 × R$ 30).</p>
       <button class="btn btn-primary" data-assinar-plano="anual" type="button">Pagar com InfinitePay — R$ 288</button>

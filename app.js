@@ -628,12 +628,125 @@ const PLANOS = {
   anual: { nome: "Anual", total: 288, porMes: 24, duracao: "1 ano", desconto: 20, economia: 72, semDesconto: 360 },
 };
 function brlPlano(v) { return "R$ " + Number(v).toFixed(0).replace(".", ","); }
+function brlValor(v) {
+  return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+// ---------- Cupom de desconto da assinatura ----------
+// O cliente digita o código na tela de planos; o app lê o cupom no
+// Firestore só para MOSTRAR o preço com desconto. Quem valida de
+// verdade e calcula o valor cobrado é o servidor
+// (/api/create-infinitepay-checkout) — o navegador não decide preço.
+// Preço final mínimo: R$ 1,00 (cupom de 100% não zera a cobrança).
+const PRECO_MINIMO_CUPOM = 1;
+let cupomAplicado = null; // { codigo, tipo, valor } ou null
+function normalizarCodigoCupom(codigo) {
+  return String(codigo || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+function descontoCupomReais(cupom, preco) {
+  if (!cupom || !(preco > 0)) return 0;
+  const valor = Math.round(Number(cupom.valor) || 0);
+  let desconto = cupom.tipo === "porcentagem"
+    ? Math.round(preco * Math.min(100, valor)) / 100
+    : valor;
+  return Math.min(desconto, Math.max(0, preco - PRECO_MINIMO_CUPOM));
+}
+function precoComCupom(cupom, preco) {
+  return Math.round((preco - descontoCupomReais(cupom, preco)) * 100) / 100;
+}
+function textoDescontoCupom(cupom) {
+  return cupom.tipo === "porcentagem" ? cupom.valor + "% de desconto" : brlValor(cupom.valor) + " de desconto";
+}
+// Redesenha preço e botão de cada plano, com ou sem cupom aplicado,
+// deixando claro o que o cliente paga em cada caso.
+function renderPrecosPlanos() {
+  Object.keys(PLANOS).forEach((planoId) => {
+    const plano = PLANOS[planoId];
+    const precoEl = document.getElementById("plano-preco-" + planoId);
+    const infoEl = document.getElementById("plano-cupom-info-" + planoId);
+    const btn = document.querySelector('[data-assinar-plano="' + planoId + '"]');
+    if (!cupomAplicado) {
+      if (precoEl) precoEl.innerHTML = brlPlano(plano.total) + ' <span class="muted">no total</span>';
+      if (infoEl) { infoEl.textContent = ""; infoEl.classList.add("hidden"); }
+      if (btn && !btn.disabled) btn.textContent = "Pagar com InfinitePay — " + brlPlano(plano.total);
+      return;
+    }
+    const desconto = descontoCupomReais(cupomAplicado, plano.total);
+    const final = precoComCupom(cupomAplicado, plano.total);
+    if (precoEl) {
+      precoEl.innerHTML = "<s>" + brlValor(plano.total) + "</s> " + brlValor(final) +
+        ' <span class="muted">no total, com o cupom ' + esc(cupomAplicado.codigo) + "</span>";
+    }
+    if (infoEl) {
+      infoEl.textContent = "Cupom " + cupomAplicado.codigo + " (" + textoDescontoCupom(cupomAplicado) + "): −" +
+        brlValor(desconto) + ". Você paga " + brlValor(final) + " e usa o Premium por " + plano.duracao + ".";
+      infoEl.classList.remove("hidden");
+    }
+    if (btn && !btn.disabled) btn.textContent = "Pagar com InfinitePay — " + brlValor(final);
+  });
+  const btnRemover = document.getElementById("btn-remover-cupom");
+  if (btnRemover) btnRemover.classList.toggle("hidden", !cupomAplicado);
+}
+function msgCupomPlanos(texto) {
+  const msg = document.getElementById("planos-cupom-msg");
+  if (msg) msg.textContent = texto || "";
+}
+async function aplicarCupomPlanos() {
+  const input = document.getElementById("planos-cupom-codigo");
+  const codigo = normalizarCodigoCupom(input ? input.value : "");
+  if (!codigo) { msgCupomPlanos("Digite o código do cupom."); return; }
+  if (!/^[A-Z0-9]{3,20}$/.test(codigo)) {
+    msgCupomPlanos("Cupom inválido. Confira o código — só letras e números, sem espaços.");
+    return;
+  }
+  const p = obterPlano();
+  if (!p.email) {
+    msgCupomPlanos("Para usar o cupom, primeiro crie uma conta ou entre com a sua (aba Configurações → Entrar / criar conta) e volte aqui.");
+    return;
+  }
+  msgCupomPlanos("Conferindo o cupom…");
+  try {
+    const cupom = await window.OficinaCupons.buscar(codigo);
+    if (!cupom) { cupomAplicado = null; renderPrecosPlanos(); msgCupomPlanos("Cupom não encontrado. Confira o código e tente de novo — ou compre sem cupom."); return; }
+    if (!cupom.ativo) { cupomAplicado = null; renderPrecosPlanos(); msgCupomPlanos("Este cupom não está ativo."); return; }
+    if (cupom.validade && new Date(cupom.validade) < new Date()) {
+      cupomAplicado = null; renderPrecosPlanos();
+      msgCupomPlanos("Este cupom já venceu em " + formatarDataCurta(cupom.validade) + ".");
+      return;
+    }
+    if (cupom.limiteUsos != null && cupom.usos >= cupom.limiteUsos) {
+      cupomAplicado = null; renderPrecosPlanos();
+      msgCupomPlanos("Este cupom já atingiu o limite de usos.");
+      return;
+    }
+    cupomAplicado = { codigo: cupom.codigo, tipo: cupom.tipo, valor: cupom.valor };
+    renderPrecosPlanos();
+    msgCupomPlanos("Cupom " + cupom.codigo + " aplicado: " + textoDescontoCupom(cupom) + " em qualquer plano. Confira o preço final em cada plano antes de pagar.");
+  } catch (e) {
+    msgCupomPlanos("Não foi possível conferir o cupom agora. Tente de novo ou compre sem cupom.");
+  }
+}
+(function () {
+  const btnAplicar = document.getElementById("btn-aplicar-cupom");
+  if (btnAplicar) btnAplicar.addEventListener("click", aplicarCupomPlanos);
+  const input = document.getElementById("planos-cupom-codigo");
+  if (input) input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); aplicarCupomPlanos(); }
+  });
+  const btnRemover = document.getElementById("btn-remover-cupom");
+  if (btnRemover) btnRemover.addEventListener("click", () => {
+    cupomAplicado = null;
+    if (input) input.value = "";
+    renderPrecosPlanos();
+    msgCupomPlanos("Cupom removido. Os preços voltaram ao valor normal.");
+  });
+})();
 function abrirPlanos() {
   const p = obterPlano();
   const atual = document.getElementById("planos-plano-atual");
   if (atual) atual.textContent = "Seu plano atual: " + (textoPlano(p) || "modo local (sem login)");
   const msg = document.getElementById("planos-msg");
   if (msg) { msg.textContent = ""; msg.classList.add("hidden"); }
+  renderPrecosPlanos();
   const dlg = document.getElementById("dialog-planos");
   if (dlg && typeof dlg.showModal === "function") dlg.showModal();
 }
@@ -669,14 +782,15 @@ function abrirPlanos() {
       const resp = await fetch("/api/create-infinitepay-checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plano: planoId, email: p.email })
+        body: JSON.stringify({ plano: planoId, email: p.email, cupom: cupomAplicado ? cupomAplicado.codigo : undefined })
       });
       const dados = await resp.json().catch(() => ({}));
       const linkPagamento = dados.url || dados.link || dados.checkout_url || dados.payment_url || dados.init_point;
       if (!resp.ok || !linkPagamento) throw new Error((dados && dados.erro) || "Pagamento indisponível.");
       window.location.href = linkPagamento;
     } catch (e) {
-      mostrarMsg("Não foi possível abrir o pagamento automático agora. Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta.");
+      const detalhe = e && e.message && e.message !== "Pagamento indisponível." ? e.message : "";
+      mostrarMsg(detalhe || ("Não foi possível abrir o pagamento automático agora. Para assinar o plano " + plano.nome + " (" + brlPlano(plano.total) + " por " + plano.duracao + "), fale com a oficina e informe o plano escolhido. Após a confirmação do pagamento, sua assinatura é liberada nesta conta."));
       b.disabled = false;
       b.textContent = textoOriginal;
     }
@@ -746,6 +860,11 @@ function atualizarPlanoNaTela() {
     cardAdmin.classList.toggle("hidden", !p.isAdmin);
     if (p.isAdmin) renderListaAssinaturas();
   }
+  const cardCupons = document.getElementById("card-cupons");
+  if (cardCupons) {
+    cardCupons.classList.toggle("hidden", !p.isAdmin);
+    if (p.isAdmin) renderListaCupons();
+  }
 }
 window.addEventListener("plano-atualizado", () => {
   atualizarPlanoNaTela();
@@ -802,6 +921,100 @@ async function renderListaAssinaturas() {
   });
 })();
 atualizarPlanoNaTela();
+// ---------- Cupons (só o administrador) ----------
+// Criar, ativar/desativar e excluir cupons. A lista mostra código,
+// desconto, usos/limite, validade e status. Quem grava é o
+// firebase-sync.js (window.OficinaCupons); as regras do Firestore só
+// deixam o admin escrever na coleção "cupons".
+function statusCupom(c) {
+  if (!c.ativo) return { texto: "Desativado", classe: "cancelado" };
+  if (c.validade && new Date(c.validade) < new Date()) return { texto: "Vencido", classe: "cancelado" };
+  if (c.limiteUsos != null && c.usos >= c.limiteUsos) return { texto: "Esgotado", classe: "cancelado" };
+  return { texto: "Ativo", classe: "pronto" };
+}
+async function renderListaCupons() {
+  const lista = document.getElementById("cupons-lista");
+  if (!lista) return;
+  const oc = window.OficinaCupons;
+  if (!oc || !oc.listar) { lista.innerHTML = '<p class="muted">Login na nuvem não configurado.</p>'; return; }
+  lista.innerHTML = '<p class="muted">Carregando cupons…</p>';
+  try {
+    const itens = await oc.listar();
+    if (!itens.length) { lista.innerHTML = '<p class="muted">Nenhum cupom criado ainda. Crie o primeiro no formulário acima.</p>'; return; }
+    lista.innerHTML = itens.map((c) => {
+      const st = statusCupom(c);
+      const usos = c.usos + (c.limiteUsos != null ? " de " + c.limiteUsos + " usos" : " uso(s), sem limite");
+      const validade = c.validade ? "válido até " + formatarDataCurta(c.validade) : "sem validade";
+      return `<div class="cupom-linha"><div><strong>${esc(c.codigo)}</strong> — ${esc(textoDescontoCupom(c))}<br><span class="muted">${usos} · ${validade}</span></div>
+      <span class="badge ${st.classe}">${st.texto}</span>
+      <button class="btn btn-ghost btn-small" data-alternar-cupom="${esc(c.codigo)}" data-ativo="${c.ativo ? "1" : ""}" type="button">${c.ativo ? "Desativar" : "Ativar"}</button>
+      <button class="btn btn-ghost btn-small" data-excluir-cupom="${esc(c.codigo)}" type="button">Excluir</button></div>`;
+    }).join("");
+    lista.querySelectorAll("[data-alternar-cupom]").forEach((b) => b.addEventListener("click", async () => {
+      const codigo = b.dataset.alternarCupom;
+      const ativar = !b.dataset.ativo;
+      try { await window.OficinaCupons.alternarAtivo(codigo, ativar); renderListaCupons(); }
+      catch (e) { alert("Não foi possível " + (ativar ? "ativar" : "desativar") + " o cupom: " + (e && e.message ? e.message : "tente de novo.")); }
+    }));
+    lista.querySelectorAll("[data-excluir-cupom]").forEach((b) => b.addEventListener("click", async () => {
+      const codigo = b.dataset.excluirCupom;
+      if (!confirm("Excluir o cupom " + codigo + "? Quem já pagou com ele não é afetado, mas ninguém mais consegue usar esse código.")) return;
+      try { await window.OficinaCupons.excluir(codigo); renderListaCupons(); }
+      catch (e) { alert("Não foi possível excluir o cupom: " + (e && e.message ? e.message : "tente de novo.")); }
+    }));
+  } catch (e) {
+    lista.innerHTML = '<p class="muted">Não foi possível carregar os cupons. Se for erro de permissão, publique as regras novas no Firebase Console (Banco de dados Firestore &gt; Regras &gt; Publicar).</p>';
+  }
+}
+(function () {
+  const form = document.getElementById("form-cupom");
+  if (!form) return;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("cupons-msg");
+    const dizer = (t) => { if (msg) msg.textContent = t; };
+    const codigo = normalizarCodigoCupom(document.getElementById("cupom-codigo").value);
+    const tipo = document.getElementById("cupom-tipo").value === "real" ? "real" : "porcentagem";
+    const valor = Math.round(Number(document.getElementById("cupom-valor").value));
+    const validadeData = document.getElementById("cupom-validade").value;
+    const limiteTexto = document.getElementById("cupom-limite").value.trim();
+    const limiteUsos = limiteTexto === "" ? null : Math.round(Number(limiteTexto));
+
+    if (!/^[A-Z0-9]{3,20}$/.test(codigo)) {
+      dizer("Código inválido: use de 3 a 20 letras e números, sem espaços (ex.: OFICINA10).");
+      return;
+    }
+    if (!Number.isInteger(valor) || valor < 1) {
+      dizer("Valor do desconto inválido: digite um número inteiro maior que zero.");
+      return;
+    }
+    if (tipo === "porcentagem" && valor > 100) {
+      dizer("Desconto em porcentagem vai até 100%. Para desconto maior, use o tipo Valor em R$.");
+      return;
+    }
+    if (limiteUsos != null && (!Number.isInteger(limiteUsos) || limiteUsos < 1)) {
+      dizer("Limite de usos inválido: deixe vazio para sem limite, ou digite um número inteiro a partir de 1.");
+      return;
+    }
+    let validade = null;
+    if (validadeData) {
+      // Vale até o fim do dia escolhido, no horário de quem criou.
+      const fim = new Date(validadeData + "T23:59:59");
+      if (isNaN(fim)) { dizer("Data de validade inválida."); return; }
+      validade = fim.toISOString();
+    }
+    dizer("Criando cupom…");
+    try {
+      await window.OficinaCupons.criar({ codigo, tipo, valor, validade, limiteUsos });
+      dizer("Cupom " + codigo + " criado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano. É só passar o código para o cliente digitar na tela de planos.");
+      form.reset();
+      renderListaCupons();
+    } catch (err) {
+      dizer("Não foi possível criar o cupom: " + (err && err.message ? err.message : "tente de novo.") +
+        " Se for erro de permissão, publique as regras novas no Firebase Console (Banco de dados Firestore > Regras > Publicar).");
+    }
+  });
+})();
 
 function clienteNome(id) { const c = db.clientes.find((x) => x.id === id); return c ? c.nome : "—"; }
 function fornecedorNome(id) {

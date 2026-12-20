@@ -23,7 +23,11 @@ function lerContaServico() {
   return conta;
 }
 
+let tokenCache = null; // { token, expiraEmMs, clientEmail }
 async function obterTokenAcesso(conta) {
+  if (tokenCache && tokenCache.clientEmail === conta.client_email && tokenCache.expiraEmMs > Date.now() + 60000) {
+    return tokenCache.token;
+  }
   const agora = Math.floor(Date.now() / 1000);
   const cabecalho = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const corpo = base64url(JSON.stringify({
@@ -43,6 +47,7 @@ async function obterTokenAcesso(conta) {
   });
   const dados = await resp.json().catch(() => ({}));
   if (!resp.ok || !dados.access_token) throw new Error("Não foi possível obter o token do Google: " + (dados.error_description || dados.error || resp.status));
+  tokenCache = { token: dados.access_token, expiraEmMs: Date.now() + 3600 * 1000, clientEmail: conta.client_email };
   return dados.access_token;
 }
 
@@ -80,4 +85,126 @@ async function escreverAssinatura(email, dias, liberadoPor) {
   return { email: emailNormalizado, expiraEm: expira.toISOString() };
 }
 
-module.exports = { escreverAssinatura };
+// ---------- Cupons (coleção "cupons", id = código) ----------
+
+function baseDocumentos(conta) {
+  return "https://firestore.googleapis.com/v1/projects/" + conta.project_id +
+    "/databases/(default)/documents";
+}
+function nomeDocumento(conta, caminho) {
+  return "projects/" + conta.project_id + "/databases/(default)/documents/" + caminho;
+}
+function valorCampo(campo) {
+  if (!campo || typeof campo !== "object") return null;
+  if ("stringValue" in campo) return campo.stringValue;
+  if ("integerValue" in campo) return Number(campo.integerValue);
+  if ("doubleValue" in campo) return Number(campo.doubleValue);
+  if ("booleanValue" in campo) return !!campo.booleanValue;
+  if ("timestampValue" in campo) return campo.timestampValue;
+  if ("nullValue" in campo) return null;
+  return null;
+}
+function cupomDoDocumento(codigo, dados) {
+  const f = (dados && dados.fields) || {};
+  return {
+    codigo: valorCampo(f.codigo) || codigo,
+    tipo: valorCampo(f.tipo) || "porcentagem",
+    valor: Number(valorCampo(f.valor) || 0),
+    validade: valorCampo(f.validade),
+    limiteUsos: valorCampo(f.limiteUsos),
+    usos: Number(valorCampo(f.usos) || 0),
+    ativo: valorCampo(f.ativo) !== false
+  };
+}
+
+// Lê um cupom pelo código. Devolve null se não existir. Precisa da
+// conta de serviço (FIREBASE_SERVICE_ACCOUNT_JSON) — sem ela, lança erro.
+async function lerCupom(codigo) {
+  const conta = lerContaServico();
+  const token = await obterTokenAcesso(conta);
+  const url = baseDocumentos(conta) + "/cupons/" + encodeURIComponent(codigo);
+  const resp = await fetch(url, { headers: { Authorization: "Bearer " + token } });
+  if (resp.status === 404) return null;
+  const dados = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error("Falha ao ler o cupom no Firestore (" + resp.status + ").");
+  return cupomDoDocumento(codigo, dados);
+}
+
+// Conta um uso do cupom, uma única vez por pedido (order_nsu): grava
+// cupons/<código>/usos/<order_nsu> e incrementa "usos" na mesma
+// transação. Se o webhook e a confirmação chamarem os dois, o segundo
+// encontra o registro e não conta de novo. Devolve true se contou agora,
+// false se já tinha contado ou se o cupom não existe mais.
+async function registrarUsoCupom(codigo, orderNsu, email) {
+  const conta = lerContaServico();
+  const token = await obterTokenAcesso(conta);
+  const cab = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const base = baseDocumentos(conta);
+
+  const respInicio = await fetch(base + ":beginTransaction", {
+    method: "POST", headers: cab, body: JSON.stringify({ options: { readWrite: {} } })
+  });
+  const dadosInicio = await respInicio.json().catch(() => ({}));
+  if (!respInicio.ok || !dadosInicio.transaction) {
+    throw new Error("Falha ao iniciar transação no Firestore (" + respInicio.status + ").");
+  }
+  const transacao = dadosInicio.transaction;
+  const qTransacao = "?transaction=" + encodeURIComponent(transacao);
+
+  async function cancelar() {
+    await fetch(base + ":rollback", {
+      method: "POST", headers: cab, body: JSON.stringify({ transaction: transacao })
+    }).catch(() => {});
+  }
+
+  try {
+    const respCupom = await fetch(base + "/cupons/" + encodeURIComponent(codigo) + qTransacao, { headers: cab });
+    if (respCupom.status === 404) { await cancelar(); return false; }
+    const dadosCupom = await respCupom.json().catch(() => ({}));
+    if (!respCupom.ok) throw new Error("Falha ao ler o cupom na transação (" + respCupom.status + ").");
+    const cupom = cupomDoDocumento(codigo, dadosCupom);
+
+    const caminhoUso = "cupons/" + codigo + "/usos/" + orderNsu;
+    const respUso = await fetch(base + "/" + caminhoUso.split("/").map(encodeURIComponent).join("/") + qTransacao, { headers: cab });
+    if (respUso.ok) { await cancelar(); return false; } // já contou este pedido
+    if (respUso.status !== 404) throw new Error("Falha ao conferir uso do cupom (" + respUso.status + ").");
+
+    const respCommit = await fetch(base + ":commit", {
+      method: "POST",
+      headers: cab,
+      body: JSON.stringify({
+        transaction: transacao,
+        writes: [
+          {
+            update: {
+              name: nomeDocumento(conta, "cupons/" + codigo),
+              fields: { usos: { integerValue: String(cupom.usos + 1) } }
+            },
+            updateMask: { fieldPaths: ["usos"] }
+          },
+          {
+            update: {
+              name: nomeDocumento(conta, caminhoUso),
+              fields: {
+                orderNsu: { stringValue: String(orderNsu) },
+                email: { stringValue: String(email || "").toLowerCase() },
+                usadoEm: { timestampValue: new Date().toISOString() }
+              }
+            },
+            currentDocument: { exists: false }
+          }
+        ]
+      })
+    });
+    if (!respCommit.ok) {
+      const texto = await respCommit.text().catch(() => "");
+      throw new Error("Falha ao registrar uso do cupom (" + respCommit.status + "): " + texto.slice(0, 300));
+    }
+    return true;
+  } catch (e) {
+    await cancelar();
+    throw e;
+  }
+}
+
+module.exports = { escreverAssinatura, lerCupom, registrarUsoCupom };

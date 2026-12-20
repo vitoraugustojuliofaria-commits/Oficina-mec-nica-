@@ -9,6 +9,15 @@ rules_version = '2';
 // - cada usuário logado lê o documento da PRÓPRIA conta (para saber o plano);
 // - só o administrador (e-mail abaixo) lê a lista, escreve e apaga
 //   assinaturas — é ele quem libera a assinatura de cada conta.
+//
+// Cupons (coleção "cupons", um documento por código, id = código em
+// maiúsculas, campos: codigo, tipo, valor, validade, limiteUsos, usos,
+// ativo, criadoEm, criadoPor):
+// - qualquer usuário logado pode LER um cupom pelo código (para aplicar
+//   na tela de planos), mas NÃO pode listar todos os cupons;
+// - só o administrador lista, cria, ativa/desativa e exclui cupons.
+// O uso do cupom (incrementar "usos") é feito pelo servidor da Vercel
+// com a conta de serviço, que não passa por estas regras.
 // ATENÇÃO: este arquivo só vale depois de publicado no Firebase Console
 // (Firestore Database > Regras > Publicar). Subir no GitHub não aplica nada.
 service cloud.firestore {
@@ -28,6 +37,14 @@ service cloud.firestore {
     // Listar todas as assinaturas (painel do administrador): só o admin.
     match /assinaturas/{document=**} {
       allow read: if request.auth != null
+        && request.auth.token.email == 'vitoraugustojuliofaria@gmail.com';
+    }
+
+    match /cupons/{codigo} {
+      // Aplicar cupom: usuário logado lê UM cupom pelo código.
+      allow get: if request.auth != null;
+      // Listar, criar, ativar/desativar e excluir: só o administrador.
+      allow list, create, update, delete: if request.auth != null
         && request.auth.token.email == 'vitoraugustojuliofaria@gmail.com';
     }
   }

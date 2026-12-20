@@ -370,3 +370,15 @@ body.precisa-login .footer { display: none; }
 .grafico-variacao div { font-size: 14px; }
 .grafico-veiculos-card .grafico-rotulo { flex-basis: 84px; text-transform: capitalize; }
 .grafico-veiculos-card .grafico-valor { flex-basis: 78px; }
+
+/* Cupons de desconto (admin + tela de planos) */
+.cupom-aplicar { display: grid; gap: 6px; margin: 0 0 12px; }
+.cupom-aplicar-linha { display: flex; gap: 8px; flex-wrap: wrap; }
+.cupom-aplicar-linha input {
+  flex: 1; min-width: 180px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--borda, #444); background: transparent; color: inherit; font-size: 15px;
+}
+.plano-preco s { opacity: .55; font-size: 18px; font-weight: 600; }
+.plano-cupom-info { color: var(--verde); font-weight: 700; font-size: 14px; }
+.cupom-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--borda, #333); }
+.cupom-linha > div { flex: 1; min-width: 180px; }
