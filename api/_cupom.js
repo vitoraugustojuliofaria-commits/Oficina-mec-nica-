@@ -4,7 +4,10 @@
 // Cupom no Firestore, coleção "cupons", id do documento = código:
 // { codigo, tipo: "porcentagem" | "real", valor (inteiro), validade
 //   (timestamp ou null), limiteUsos (inteiro ou null), usos, ativo,
-//   criadoEm, criadoPor }
+//   criadoEm, criadoPor,
+//   afiliadoNome (opcional), comissaoPct (opcional, % inteiro sobre o
+//   valor final pago), vendasCentavos, comissaoCentavos,
+//   comissaoPagaCentavos (totais acumulados pelo servidor) }
 //
 // Preço final mínimo: R$ 1,00 (100 centavos). Um cupom de 100% ou de
 // valor maior que o plano não zera a cobrança — o cliente paga R$ 1,00,
@@ -41,6 +44,20 @@ function precoComCupomCentavos(cupom, precoCentavos) {
   return preco - descontoCentavos(cupom, preco);
 }
 
+// Comissão de quem divulga (afiliado): % inteiro sobre o valor final
+// pago pelo cliente (já com desconto), em centavos. Cupom sem
+// comissaoPct (cupom comum ou antigo) tem comissão zero.
+function comissaoPctDoCupom(cupom) {
+  const pct = Math.round(Number(cupom && cupom.comissaoPct) || 0);
+  return Math.max(0, Math.min(100, pct));
+}
+function comissaoCentavos(comissaoPct, precoFinalCentavos) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(comissaoPct) || 0)));
+  const preco = Math.round(Number(precoFinalCentavos) || 0);
+  if (pct <= 0 || preco <= 0) return 0;
+  return Math.round(preco * pct / 100);
+}
+
 // Valida se o cupom pode ser usado agora. Devolve { ok: true } ou
 // { ok: false, motivo } com mensagem em português para o cliente.
 function validarCupom(cupom, agora) {
@@ -67,5 +84,7 @@ module.exports = {
   codigoValido,
   descontoCentavos,
   precoComCupomCentavos,
+  comissaoPctDoCupom,
+  comissaoCentavos,
   validarCupom
 };

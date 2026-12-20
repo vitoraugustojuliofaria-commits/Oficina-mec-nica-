@@ -64,10 +64,12 @@ window.OficinaAssinatura = {
 // e o app mostra a mensagem em português.
 window.OficinaCupons = {
   criar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  atualizar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
   listar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
   alternarAtivo() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
   excluir() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
-  buscar() { return Promise.reject(new Error("Login na nuvem não configurado.")); }
+  buscar() { return Promise.reject(new Error("Login na nuvem não configurado.")); },
+  marcarComissaoPaga() { return Promise.reject(new Error("Login na nuvem não configurado.")); }
 };
 function definirPlano(estado, salvar = true) {
   window.OficinaAssinatura.estado = estado;
@@ -288,6 +290,8 @@ if (!configurado) {
         const v = (d && typeof d.data === "function" ? d.data() : d) || {};
         const validade = v.validade && typeof v.validade.toDate === "function"
           ? v.validade.toDate() : (v.validade ? new Date(v.validade) : null);
+        const pagaEm = v.comissaoPagaEm && typeof v.comissaoPagaEm.toDate === "function"
+          ? v.comissaoPagaEm.toDate() : (v.comissaoPagaEm ? new Date(v.comissaoPagaEm) : null);
         return {
           codigo: v.codigo || (d && d.id) || "",
           tipo: v.tipo === "real" ? "real" : "porcentagem",
@@ -295,7 +299,17 @@ if (!configurado) {
           validade: validade && !isNaN(validade) ? validade.toISOString() : null,
           limiteUsos: v.limiteUsos == null ? null : Number(v.limiteUsos),
           usos: Number(v.usos) || 0,
-          ativo: v.ativo !== false
+          ativo: v.ativo !== false,
+          // Afiliado (opcional): quem divulga e a comissão dele, em %
+          // sobre o valor final pago pelo cliente. Cupom antigo sem
+          // esses campos continua funcionando como cupom comum.
+          afiliadoNome: String(v.afiliadoNome || ""),
+          comissaoPct: Math.max(0, Math.min(100, Math.round(Number(v.comissaoPct) || 0))),
+          // Totais acumulados pelo servidor a cada venda confirmada.
+          vendasCentavos: Number(v.vendasCentavos) || 0,
+          comissaoCentavos: Number(v.comissaoCentavos) || 0,
+          comissaoPagaCentavos: Number(v.comissaoPagaCentavos) || 0,
+          comissaoPagaEm: pagaEm && !isNaN(pagaEm) ? pagaEm.toISOString() : null
         };
       }
       window.OficinaCupons.buscar = async (codigo) => {
@@ -314,10 +328,48 @@ if (!configurado) {
           limiteUsos: dados.limiteUsos == null ? null : dados.limiteUsos,
           usos: 0,
           ativo: true,
+          afiliadoNome: String(dados.afiliadoNome || ""),
+          comissaoPct: Math.max(0, Math.min(100, Math.round(Number(dados.comissaoPct) || 0))),
+          vendasCentavos: 0,
+          comissaoCentavos: 0,
+          comissaoPagaCentavos: 0,
           criadoEm: fsMod.serverTimestamp(),
           criadoPor: (admin && admin.email) || ADMIN_EMAIL
         });
         return dados.codigo;
+      };
+      // Editar cupom existente (ex.: pôr a comissão no cupom já criado).
+      // O código não muda; usos e totais de venda/comissão ficam intactos.
+      window.OficinaCupons.atualizar = async (codigo, dados) => {
+        await fsMod.updateDoc(fsMod.doc(dbFirestore, "cupons", codigo), {
+          tipo: dados.tipo,
+          valor: dados.valor,
+          validade: dados.validade ? fsMod.Timestamp.fromDate(new Date(dados.validade)) : null,
+          limiteUsos: dados.limiteUsos == null ? null : dados.limiteUsos,
+          afiliadoNome: String(dados.afiliadoNome || ""),
+          comissaoPct: Math.max(0, Math.min(100, Math.round(Number(dados.comissaoPct) || 0)))
+        });
+        return codigo;
+      };
+      // Marca a comissão acumulada como paga: guarda quanto já foi pago
+      // no total e a data, sem apagar vendas nem histórico. O "a pagar"
+      // volta a zero porque passa a ser comissão total − já paga.
+      window.OficinaCupons.marcarComissaoPaga = async (codigo) => {
+        const atual = await window.OficinaCupons.buscar(codigo);
+        if (!atual) throw new Error("Cupom não encontrado.");
+        const aPagar = Math.max(0, atual.comissaoCentavos - atual.comissaoPagaCentavos);
+        const campos = {
+          comissaoPagaCentavos: atual.comissaoCentavos,
+          comissaoPagaEm: fsMod.serverTimestamp()
+        };
+        if (aPagar > 0 && typeof fsMod.arrayUnion === "function") {
+          campos.pagamentosComissao = fsMod.arrayUnion({
+            valorCentavos: aPagar,
+            pagoEm: new Date().toISOString()
+          });
+        }
+        await fsMod.updateDoc(fsMod.doc(dbFirestore, "cupons", codigo), campos);
+        return { aPagarCentavos: aPagar };
       };
       window.OficinaCupons.listar = async () => {
         const snap = await fsMod.getDocs(fsMod.collection(dbFirestore, "cupons"));

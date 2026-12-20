@@ -46,8 +46,11 @@ function cabecalhos() {
 // order_nsu carrega o plano e o e-mail da conta, para o webhook (que
 // não traz o e-mail) conseguir liberar a assinatura certa.
 // Sem cupom, formato antigo: OM-<plano>-<e-mail em base64url>-<aleatório>
-// Com cupom, formato novo (separador ".", porque base64url pode ter "-"):
-// OM2.<plano>.<e-mail b64url>.<cupom b64url>.<preço em centavos>.<assinatura>.<aleatório>
+// Com cupom, formato (separador ".", porque base64url pode ter "-"):
+// OM3.<plano>.<e-mail b64url>.<cupom b64url>.<preço em centavos>.<comissão %>.<assinatura>.<aleatório>
+// (OM2, sem a comissão, ainda é aceito na decodificação — pedidos
+// criados antes desta versão.) A comissão assinada é a da hora da
+// compra: editar o cupom depois não muda venda já feita.
 // A assinatura é HMAC com segredo do servidor (a conta de serviço do
 // Firebase ou a chave da InfinitePay): sem ela, ninguém consegue forjar
 // um pedido com preço descontado — o valor cobrado tem que bater com o
@@ -62,40 +65,46 @@ function deB64url(texto) {
 function segredoPedido() {
   return String(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.INFINITE_PAY_API_KEY || "");
 }
-function assinarPedido(planoId, email, cupom, precoCentavos) {
+function assinarPedido(planoId, email, cupom, precoCentavos, comissaoPct) {
   const segredo = segredoPedido();
   if (!segredo) return "";
+  const partes = [planoId, String(email).toLowerCase(), cupom || "", String(precoCentavos)];
+  if (comissaoPct != null) partes.push(String(comissaoPct));
   return crypto.createHmac("sha256", segredo)
-    .update([planoId, String(email).toLowerCase(), cupom || "", String(precoCentavos)].join("|"))
+    .update(partes.join("|"))
     .digest("hex").slice(0, 24);
 }
-function codificarPedido(planoId, email, cupom, precoCentavos) {
+function codificarPedido(planoId, email, cupom, precoCentavos, comissaoPct) {
   const aleatorio = Math.random().toString(36).slice(2, 8);
   const emailLimpo = String(email).trim().toLowerCase();
   if (!cupom) return "OM-" + planoId + "-" + b64url(emailLimpo) + "-" + aleatorio;
   const preco = Math.round(Number(precoCentavos) || 0);
-  const assinatura = assinarPedido(planoId, emailLimpo, cupom, preco);
+  const pct = Math.max(0, Math.min(100, Math.round(Number(comissaoPct) || 0)));
+  const assinatura = assinarPedido(planoId, emailLimpo, cupom, preco, pct);
   if (!assinatura) throw new Error("Pagamento com cupom ainda não configurado no servidor. Fale com a oficina.");
-  return ["OM2", planoId, b64url(emailLimpo), b64url(cupom), String(preco), assinatura, aleatorio].join(".");
+  return ["OM3", planoId, b64url(emailLimpo), b64url(cupom), String(preco), String(pct), assinatura, aleatorio].join(".");
 }
 
 function decodificarPedido(orderNsu) {
   try {
     const texto = String(orderNsu || "");
-    if (texto.startsWith("OM2.")) {
+    if (texto.startsWith("OM3.") || texto.startsWith("OM2.")) {
       const partes = texto.split(".");
-      if (partes.length !== 7) return null;
+      const novo = partes[0] === "OM3";
+      if (partes.length !== (novo ? 8 : 7)) return null;
       const planoId = partes[1];
       if (!PLANOS[planoId]) return null;
       const email = deB64url(partes[2]).toLowerCase();
       const cupom = deB64url(partes[3]).toUpperCase();
       const precoCentavos = Number(partes[4]);
+      const comissaoPct = novo ? Number(partes[5]) : null;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
       if (!/^[A-Z0-9]{3,20}$/.test(cupom)) return null;
       if (!Number.isInteger(precoCentavos) || precoCentavos <= 0) return null;
-      const esperada = assinarPedido(planoId, email, cupom, precoCentavos);
-      if (!esperada || esperada !== partes[5]) return null;
-      return { planoId, email, plano: PLANOS[planoId], cupom, precoCentavos };
+      if (novo && (!Number.isInteger(comissaoPct) || comissaoPct < 0 || comissaoPct > 100)) return null;
+      const esperada = assinarPedido(planoId, email, cupom, precoCentavos, comissaoPct);
+      if (!esperada || esperada !== partes[novo ? 6 : 5]) return null;
+      return { planoId, email, plano: PLANOS[planoId], cupom, precoCentavos, comissaoPct };
     }
     const partes = texto.split("-");
     if (partes.length < 4 || partes[0] !== "OM") return null;
@@ -116,7 +125,7 @@ async function criarLink(planoId, email, opcoes) {
   const cupom = opcoes && opcoes.cupom ? String(opcoes.cupom) : null;
   const precoCentavos = cupom ? Math.round(Number(opcoes.precoCentavos) || 0) : plano.totalCentavos;
   if (cupom && precoCentavos <= 0) throw new Error("Preço com cupom inválido.");
-  const orderNsu = codificarPedido(planoId, email, cupom, precoCentavos);
+  const orderNsu = codificarPedido(planoId, email, cupom, precoCentavos, opcoes && opcoes.comissaoPct);
   const descricao = "Oficina Mecânica — Plano " + plano.nome + " (" + plano.duracao + ")" +
     (cupom ? " com cupom " + cupom : "");
   const corpo = {
@@ -185,7 +194,12 @@ async function confirmarELiberar({ order_nsu, transaction_nsu, slug }) {
   // assinatura já liberada não é desfeita — só registra no log.
   if (pedido.cupom) {
     try {
-      await registrarUsoCupom(pedido.cupom, order_nsu, pedido.email);
+      await registrarUsoCupom(pedido.cupom, order_nsu, pedido.email, {
+        valorPagoCentavos: precoEsperado,
+        planoId: pedido.planoId,
+        dias: pedido.plano.dias,
+        comissaoPct: pedido.comissaoPct
+      });
     } catch (e) {
       console.error("InfinitePay: falha ao registrar uso do cupom", pedido.cupom, order_nsu, e);
     }

@@ -536,7 +536,7 @@
     </div>
     <div class="card config-cupons hidden" id="card-cupons">
       <h3 style="margin:0">Cupons de desconto (administrador)</h3>
-      <p class="muted" style="margin:0">Crie cupons para o cliente usar na tela de planos. O desconto vale para qualquer plano (Mensal, Trimestral ou Anual) e o preço final nunca fica abaixo de R$ 1,00. Só você vê esta área.</p>
+      <p class="muted" style="margin:0">Crie cupons para o cliente usar na tela de planos. O desconto vale para qualquer plano (Mensal, Trimestral ou Anual) e o preço final nunca fica abaixo de R$ 1,00. Para cupom de divulgação, preencha quem divulga e a comissão dele — a conta aparece embaixo, ao vivo. Só você vê esta área.</p>
       <form id="form-cupom" class="form">
         <div class="row">
           <label>Código do cupom
@@ -553,6 +553,15 @@
           </label>
         </div>
         <div class="row">
+          <label>Nome de quem divulga (afiliado, opcional)
+            <input id="cupom-afiliado" maxlength="40" placeholder="Ex.: Carlos" autocomplete="off">
+          </label>
+          <label>Comissão de quem divulga (% do valor pago)
+            <input id="cupom-comissao" type="number" min="0" max="100" step="1" placeholder="Ex.: 30 (vazio = sem comissão)">
+          </label>
+        </div>
+        <div id="cupom-simulador" class="cupom-simulador"></div>
+        <div class="row">
           <label>Validade (opcional)
             <input id="cupom-validade" type="date">
           </label>
@@ -561,7 +570,8 @@
           </label>
         </div>
         <div class="form-actions">
-          <button class="btn btn-primary" type="submit">Criar cupom</button>
+          <button class="btn btn-primary" id="btn-salvar-cupom" type="submit">Criar cupom</button>
+          <button class="btn btn-ghost hidden" id="btn-cancelar-edicao-cupom" type="button">Cancelar edição</button>
         </div>
       </form>
       <p id="cupons-msg" class="login-msg"></p>

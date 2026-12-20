@@ -12,12 +12,17 @@ rules_version = '2';
 //
 // Cupons (coleção "cupons", um documento por código, id = código em
 // maiúsculas, campos: codigo, tipo, valor, validade, limiteUsos, usos,
-// ativo, criadoEm, criadoPor):
+// ativo, criadoEm, criadoPor, afiliadoNome, comissaoPct,
+// vendasCentavos, comissaoCentavos, comissaoPagaCentavos,
+// comissaoPagaEm, pagamentosComissao):
 // - qualquer usuário logado pode LER um cupom pelo código (para aplicar
 //   na tela de planos), mas NÃO pode listar todos os cupons;
 // - só o administrador lista, cria, ativa/desativa e exclui cupons.
-// O uso do cupom (incrementar "usos") é feito pelo servidor da Vercel
-// com a conta de serviço, que não passa por estas regras.
+// O uso do cupom (incrementar "usos" e os totais de venda/comissão, e
+// gravar cupons/<código>/usos/<pedido>) é feito pelo servidor da
+// Vercel com a conta de serviço, que não passa por estas regras. O
+// resumo de comissão do admin lê os totais do próprio documento do
+// cupom, então nenhuma regra nova é necessária para o afiliado.
 // ATENÇÃO: este arquivo só vale depois de publicado no Firebase Console
 // (Firestore Database > Regras > Publicar). Subir no GitHub não aplica nada.
 service cloud.firestore {

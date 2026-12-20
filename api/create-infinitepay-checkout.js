@@ -14,7 +14,7 @@
 // dentro do código nem no repositório. Sem a handle, retorna erro 500
 // em português e o app mostra a mensagem de falar com a oficina.
 const { PLANOS, criarLink } = require("./_infinitepay");
-const { normalizarCodigo, codigoValido, validarCupom, precoComCupomCentavos, descontoCentavos } = require("./_cupom");
+const { normalizarCodigo, codigoValido, validarCupom, precoComCupomCentavos, descontoCentavos, comissaoPctDoCupom } = require("./_cupom");
 const { lerCupom } = require("./_firestore");
 
 function responder(res, status, corpo) {
@@ -57,7 +57,8 @@ module.exports = async (req, res) => {
     opcoes = {
       cupom: codigoCupom,
       precoCentavos: precoComCupomCentavos(cupom, plano.totalCentavos),
-      descontoCentavos: descontoCentavos(cupom, plano.totalCentavos)
+      descontoCentavos: descontoCentavos(cupom, plano.totalCentavos),
+      comissaoPct: comissaoPctDoCupom(cupom)
     };
   }
   try {

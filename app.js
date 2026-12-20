@@ -932,6 +932,59 @@ function statusCupom(c) {
   if (c.limiteUsos != null && c.usos >= c.limiteUsos) return { texto: "Esgotado", classe: "cancelado" };
   return { texto: "Ativo", classe: "pronto" };
 }
+
+// ---------- Cupom de afiliado: conta de quem divulga ----------
+// Comissão em % sobre o valor final pago pelo cliente (já com o
+// desconto). Tudo em centavos, igual ao servidor (api/_cupom.js).
+const TAXA_CARTAO_ESTIMATIVA = 0.042; // ~4,20% D+1 na InfinitePay (estimativa)
+function contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos) {
+  const desconto = Math.min(
+    tipo === "porcentagem" ? Math.round(precoCentavos * Math.min(100, valor) / 100) : valor * 100,
+    Math.max(0, precoCentavos - PRECO_MINIMO_CUPOM * 100)
+  );
+  const paga = precoCentavos - desconto;
+  const comissao = Math.round(paga * Math.max(0, Math.min(100, comissaoPct)) / 100);
+  const taxaCartao = Math.round(paga * TAXA_CARTAO_ESTIMATIVA);
+  return {
+    desconto, paga, comissao, taxaCartao,
+    sobraPix: paga - comissao,
+    sobraCartao: paga - comissao - taxaCartao
+  };
+}
+function brlCentavos(c) { return brlValor((Number(c) || 0) / 100); }
+// Simulador ao vivo no formulário: mostra, plano a plano, quanto o
+// cliente paga, quanto ganha quem divulga e quanto sobra.
+function renderSimuladorCupom() {
+  const caixa = document.getElementById("cupom-simulador");
+  if (!caixa) return;
+  const tipo = document.getElementById("cupom-tipo").value === "real" ? "real" : "porcentagem";
+  const valor = Math.round(Number(document.getElementById("cupom-valor").value) || 0);
+  const comissaoPct = Math.round(Number(document.getElementById("cupom-comissao").value) || 0);
+  const nome = document.getElementById("cupom-afiliado").value.trim() || "Quem divulga";
+  if (valor < 1) {
+    caixa.innerHTML = "<h5>Simular a conta</h5><p class=\"muted\">Digite o desconto" +
+      (comissaoPct > 0 ? " e a comissão" : "") + " e a conta de cada plano aparece aqui.</p>";
+    return;
+  }
+  let aviso = "";
+  const linhas = Object.keys(PLANOS).map((planoId) => {
+    const plano = PLANOS[planoId];
+    const precoCentavos = Math.round(plano.total * 100);
+    const c = contaCupomCentavos(tipo, valor, comissaoPct, precoCentavos);
+    if (c.sobraPix <= 0) aviso = "⚠️ Atenção: com esses valores não sobra nada pra você no Pix. Diminua o desconto ou a comissão.";
+    else if (!aviso && c.sobraPix < precoCentavos * 0.3) aviso = "⚠️ Atenção: desconto + comissão comem quase tudo — sobra menos de 30% do preço. Veja se compensa.";
+    const comissaoTxt = comissaoPct > 0
+      ? " · " + esc(nome) + " ganha " + brlCentavos(c.comissao) + " (" + comissaoPct + "%)"
+      : "";
+    return "<p><strong>" + plano.nome + "</strong> (" + brlValor(plano.total) + "): cliente paga <strong>" +
+      brlCentavos(c.paga) + "</strong>" + comissaoTxt +
+      " · sobra pra você <strong>" + brlCentavos(c.sobraPix) + "</strong> no Pix" +
+      " (no cartão, estimativa " + brlCentavos(c.sobraCartao) + ")</p>";
+  }).join("");
+  caixa.innerHTML = "<h5>Simular a conta</h5>" + linhas +
+    (aviso ? "<p class=\"sim-aviso\">" + aviso + "</p>" : "") +
+    "<p class=\"muted\">Pix sem taxa. Cartão é estimativa com taxa de ~4,20%.</p>";
+}
 async function renderListaCupons() {
   const lista = document.getElementById("cupons-lista");
   if (!lista) return;
@@ -945,11 +998,35 @@ async function renderListaCupons() {
       const st = statusCupom(c);
       const usos = c.usos + (c.limiteUsos != null ? " de " + c.limiteUsos + " usos" : " uso(s), sem limite");
       const validade = c.validade ? "válido até " + formatarDataCurta(c.validade) : "sem validade";
-      return `<div class="cupom-linha"><div><strong>${esc(c.codigo)}</strong> — ${esc(textoDescontoCupom(c))}<br><span class="muted">${usos} · ${validade}</span></div>
+      let afiliado = "";
+      if (c.comissaoPct > 0 || c.afiliadoNome) {
+        const aPagar = Math.max(0, (c.comissaoCentavos || 0) - (c.comissaoPagaCentavos || 0));
+        afiliado = `<br><span class="cupom-resumo">Divulgação: <strong>${esc(c.afiliadoNome || "sem nome")}</strong> ganha ${c.comissaoPct}% de cada venda · ${c.usos} venda(s) · total vendido ${brlCentavos(c.vendasCentavos)} · comissão acumulada ${brlCentavos(c.comissaoCentavos)} · já pago ${brlCentavos(c.comissaoPagaCentavos)}${c.comissaoPagaEm ? " (último em " + formatarDataCurta(c.comissaoPagaEm) + ")" : ""} · <strong>a pagar ${brlCentavos(aPagar)}</strong></span>`;
+      }
+      const aPagar = Math.max(0, (c.comissaoCentavos || 0) - (c.comissaoPagaCentavos || 0));
+      return `<div class="cupom-linha"><div><strong>${esc(c.codigo)}</strong> — ${esc(textoDescontoCupom(c))}<br><span class="muted">${usos} · ${validade}</span>${afiliado}</div>
       <span class="badge ${st.classe}">${st.texto}</span>
+      <button class="btn btn-ghost btn-small" data-editar-cupom="${esc(c.codigo)}" type="button">Editar</button>
+      ${aPagar > 0 ? `<button class="btn btn-ghost btn-small" data-pagar-comissao="${esc(c.codigo)}" type="button">Marcar comissão como paga</button>` : ""}
       <button class="btn btn-ghost btn-small" data-alternar-cupom="${esc(c.codigo)}" data-ativo="${c.ativo ? "1" : ""}" type="button">${c.ativo ? "Desativar" : "Ativar"}</button>
       <button class="btn btn-ghost btn-small" data-excluir-cupom="${esc(c.codigo)}" type="button">Excluir</button></div>`;
     }).join("");
+    lista.querySelectorAll("[data-editar-cupom]").forEach((b) => b.addEventListener("click", () => {
+      const c = itens.find((x) => x.codigo === b.dataset.editarCupom);
+      if (c) preencherFormularioCupom(c);
+    }));
+    lista.querySelectorAll("[data-pagar-comissao]").forEach((b) => b.addEventListener("click", async () => {
+      const codigo = b.dataset.pagarComissao;
+      const c = itens.find((x) => x.codigo === codigo);
+      const aPagar = c ? Math.max(0, (c.comissaoCentavos || 0) - (c.comissaoPagaCentavos || 0)) : 0;
+      if (!confirm("Marcar " + brlCentavos(aPagar) + " de comissão do cupom " + codigo + " como pago? O histórico de vendas continua guardado e o a pagar volta a zero.")) return;
+      try {
+        await window.OficinaCupons.marcarComissaoPaga(codigo);
+        const msg = document.getElementById("cupons-msg");
+        if (msg) msg.textContent = "Comissão do cupom " + codigo + " marcada como paga (" + brlCentavos(aPagar) + ").";
+        renderListaCupons();
+      } catch (e) { alert("Não foi possível marcar a comissão como paga: " + (e && e.message ? e.message : "tente de novo.")); }
+    }));
     lista.querySelectorAll("[data-alternar-cupom]").forEach((b) => b.addEventListener("click", async () => {
       const codigo = b.dataset.alternarCupom;
       const ativar = !b.dataset.ativo;
@@ -966,6 +1043,35 @@ async function renderListaCupons() {
     lista.innerHTML = '<p class="muted">Não foi possível carregar os cupons. Se for erro de permissão, publique as regras novas no Firebase Console (Banco de dados Firestore &gt; Regras &gt; Publicar).</p>';
   }
 }
+
+let cupomEditando = null; // código do cupom em edição, ou null (criando)
+function preencherFormularioCupom(c) {
+  cupomEditando = c.codigo;
+  const codigoEl = document.getElementById("cupom-codigo");
+  codigoEl.value = c.codigo;
+  codigoEl.readOnly = true;
+  document.getElementById("cupom-tipo").value = c.tipo;
+  document.getElementById("cupom-valor").value = c.valor;
+  document.getElementById("cupom-afiliado").value = c.afiliadoNome || "";
+  document.getElementById("cupom-comissao").value = c.comissaoPct > 0 ? c.comissaoPct : "";
+  document.getElementById("cupom-validade").value = c.validade ? c.validade.slice(0, 10) : "";
+  document.getElementById("cupom-limite").value = c.limiteUsos == null ? "" : c.limiteUsos;
+  document.getElementById("btn-salvar-cupom").textContent = "Salvar alterações do cupom " + c.codigo;
+  document.getElementById("btn-cancelar-edicao-cupom").classList.remove("hidden");
+  const msg = document.getElementById("cupons-msg");
+  if (msg) msg.textContent = "Editando o cupom " + c.codigo + ": ajuste o desconto, quem divulga e a comissão, confira a conta no simulador e salve. O código não muda.";
+  renderSimuladorCupom();
+  document.getElementById("form-cupom").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function sairEdicaoCupom(form) {
+  cupomEditando = null;
+  const codigoEl = document.getElementById("cupom-codigo");
+  codigoEl.readOnly = false;
+  document.getElementById("btn-salvar-cupom").textContent = "Criar cupom";
+  document.getElementById("btn-cancelar-edicao-cupom").classList.add("hidden");
+  if (form) form.reset();
+  renderSimuladorCupom();
+}
 (function () {
   const form = document.getElementById("form-cupom");
   if (!form) return;
@@ -979,6 +1085,9 @@ async function renderListaCupons() {
     const validadeData = document.getElementById("cupom-validade").value;
     const limiteTexto = document.getElementById("cupom-limite").value.trim();
     const limiteUsos = limiteTexto === "" ? null : Math.round(Number(limiteTexto));
+    const afiliadoNome = document.getElementById("cupom-afiliado").value.trim();
+    const comissaoTexto = document.getElementById("cupom-comissao").value.trim();
+    const comissaoPct = comissaoTexto === "" ? 0 : Math.round(Number(comissaoTexto));
 
     if (!/^[A-Z0-9]{3,20}$/.test(codigo)) {
       dizer("Código inválido: use de 3 a 20 letras e números, sem espaços (ex.: OFICINA10).");
@@ -992,6 +1101,10 @@ async function renderListaCupons() {
       dizer("Desconto em porcentagem vai até 100%. Para desconto maior, use o tipo Valor em R$.");
       return;
     }
+    if (!Number.isInteger(comissaoPct) || comissaoPct < 0 || comissaoPct > 100) {
+      dizer("Comissão inválida: digite um número inteiro de 0 a 100 (%), ou deixe vazio para cupom sem comissão.");
+      return;
+    }
     if (limiteUsos != null && (!Number.isInteger(limiteUsos) || limiteUsos < 1)) {
       dizer("Limite de usos inválido: deixe vazio para sem limite, ou digite um número inteiro a partir de 1.");
       return;
@@ -1003,17 +1116,35 @@ async function renderListaCupons() {
       if (isNaN(fim)) { dizer("Data de validade inválida."); return; }
       validade = fim.toISOString();
     }
-    dizer("Criando cupom…");
+    const dados = { codigo, tipo, valor, validade, limiteUsos, afiliadoNome, comissaoPct };
+    const resumoAfiliado = comissaoPct > 0
+      ? " Quem divulga (" + (afiliadoNome || "sem nome") + ") ganha " + comissaoPct + "% de cada venda com esse cupom."
+      : "";
+    dizer(cupomEditando ? "Salvando alterações…" : "Criando cupom…");
     try {
-      await window.OficinaCupons.criar({ codigo, tipo, valor, validade, limiteUsos });
-      dizer("Cupom " + codigo + " criado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano. É só passar o código para o cliente digitar na tela de planos.");
-      form.reset();
+      if (cupomEditando) {
+        await window.OficinaCupons.atualizar(cupomEditando, dados);
+        dizer("Cupom " + codigo + " atualizado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano." + resumoAfiliado);
+        sairEdicaoCupom(form);
+      } else {
+        await window.OficinaCupons.criar(dados);
+        dizer("Cupom " + codigo + " criado: " + textoDescontoCupom({ tipo, valor }) + " em qualquer plano. É só passar o código para o cliente digitar na tela de planos." + resumoAfiliado);
+        form.reset();
+        renderSimuladorCupom();
+      }
       renderListaCupons();
     } catch (err) {
-      dizer("Não foi possível criar o cupom: " + (err && err.message ? err.message : "tente de novo.") +
+      dizer("Não foi possível " + (cupomEditando ? "salvar o cupom" : "criar o cupom") + ": " + (err && err.message ? err.message : "tente de novo.") +
         " Se for erro de permissão, publique as regras novas no Firebase Console (Banco de dados Firestore > Regras > Publicar).");
     }
   });
+  ["cupom-tipo", "cupom-valor", "cupom-afiliado", "cupom-comissao"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.addEventListener("input", renderSimuladorCupom); el.addEventListener("change", renderSimuladorCupom); }
+  });
+  const btnCancelar = document.getElementById("btn-cancelar-edicao-cupom");
+  if (btnCancelar) btnCancelar.addEventListener("click", () => sairEdicaoCupom(form));
+  renderSimuladorCupom();
 })();
 
 function clienteNome(id) { const c = db.clientes.find((x) => x.id === id); return c ? c.nome : "—"; }

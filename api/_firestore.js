@@ -113,7 +113,12 @@ function cupomDoDocumento(codigo, dados) {
     validade: valorCampo(f.validade),
     limiteUsos: valorCampo(f.limiteUsos),
     usos: Number(valorCampo(f.usos) || 0),
-    ativo: valorCampo(f.ativo) !== false
+    ativo: valorCampo(f.ativo) !== false,
+    afiliadoNome: String(valorCampo(f.afiliadoNome) || ""),
+    comissaoPct: Math.max(0, Math.min(100, Math.round(Number(valorCampo(f.comissaoPct)) || 0))),
+    vendasCentavos: Number(valorCampo(f.vendasCentavos) || 0),
+    comissaoCentavos: Number(valorCampo(f.comissaoCentavos) || 0),
+    comissaoPagaCentavos: Number(valorCampo(f.comissaoPagaCentavos) || 0)
   };
 }
 
@@ -131,11 +136,16 @@ async function lerCupom(codigo) {
 }
 
 // Conta um uso do cupom, uma única vez por pedido (order_nsu): grava
-// cupons/<código>/usos/<order_nsu> e incrementa "usos" na mesma
-// transação. Se o webhook e a confirmação chamarem os dois, o segundo
-// encontra o registro e não conta de novo. Devolve true se contou agora,
-// false se já tinha contado ou se o cupom não existe mais.
-async function registrarUsoCupom(codigo, orderNsu, email) {
+// cupons/<código>/usos/<order_nsu> com os dados da venda (valor pago,
+// plano, dias, comissão de quem divulga, e-mail, data) e incrementa
+// "usos" + totais de venda/comissão no documento do cupom, tudo na
+// mesma transação. Se o webhook e a confirmação chamarem os dois, o
+// segundo encontra o registro e não conta de novo. Devolve true se
+// contou agora, false se já tinha contado ou se o cupom não existe.
+// venda = { valorPagoCentavos, planoId, dias, comissaoPct } — a
+// comissão % vem assinada no pedido (valor da hora da compra); sem
+// ela, usa a % atual do cupom.
+async function registrarUsoCupom(codigo, orderNsu, email, venda) {
   const conta = lerContaServico();
   const token = await obterTokenAcesso(conta);
   const cab = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
@@ -169,6 +179,12 @@ async function registrarUsoCupom(codigo, orderNsu, email) {
     if (respUso.ok) { await cancelar(); return false; } // já contou este pedido
     if (respUso.status !== 404) throw new Error("Falha ao conferir uso do cupom (" + respUso.status + ").");
 
+    const v = venda || {};
+    const valorPagoCentavos = Math.max(0, Math.round(Number(v.valorPagoCentavos) || 0));
+    const comissaoPct = v.comissaoPct == null
+      ? cupom.comissaoPct
+      : Math.max(0, Math.min(100, Math.round(Number(v.comissaoPct) || 0)));
+    const comissao = Math.round(valorPagoCentavos * comissaoPct / 100);
     const respCommit = await fetch(base + ":commit", {
       method: "POST",
       headers: cab,
@@ -178,9 +194,13 @@ async function registrarUsoCupom(codigo, orderNsu, email) {
           {
             update: {
               name: nomeDocumento(conta, "cupons/" + codigo),
-              fields: { usos: { integerValue: String(cupom.usos + 1) } }
+              fields: {
+                usos: { integerValue: String(cupom.usos + 1) },
+                vendasCentavos: { integerValue: String(cupom.vendasCentavos + valorPagoCentavos) },
+                comissaoCentavos: { integerValue: String(cupom.comissaoCentavos + comissao) }
+              }
             },
-            updateMask: { fieldPaths: ["usos"] }
+            updateMask: { fieldPaths: ["usos", "vendasCentavos", "comissaoCentavos"] }
           },
           {
             update: {
@@ -188,7 +208,13 @@ async function registrarUsoCupom(codigo, orderNsu, email) {
               fields: {
                 orderNsu: { stringValue: String(orderNsu) },
                 email: { stringValue: String(email || "").toLowerCase() },
-                usadoEm: { timestampValue: new Date().toISOString() }
+                usadoEm: { timestampValue: new Date().toISOString() },
+                valorPagoCentavos: { integerValue: String(valorPagoCentavos) },
+                planoId: { stringValue: String(v.planoId || "") },
+                dias: { integerValue: String(Math.round(Number(v.dias) || 0)) },
+                afiliadoNome: { stringValue: String(cupom.afiliadoNome || "") },
+                comissaoPct: { integerValue: String(comissaoPct) },
+                comissaoCentavos: { integerValue: String(comissao) }
               }
             },
             currentDocument: { exists: false }

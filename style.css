@@ -382,3 +382,9 @@ body.precisa-login .footer { display: none; }
 .plano-cupom-info { color: var(--verde); font-weight: 700; font-size: 14px; }
 .cupom-linha { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--borda, #333); }
 .cupom-linha > div { flex: 1; min-width: 180px; }
+
+.cupom-simulador { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--borda, #444); border-radius: 12px; }
+.cupom-simulador h5 { margin: 0; font-size: 15px; }
+.cupom-simulador p { margin: 0; font-size: 14px; }
+.cupom-simulador .sim-aviso { color: #f59e0b; font-weight: 700; }
+.cupom-resumo { font-size: 14px; }
