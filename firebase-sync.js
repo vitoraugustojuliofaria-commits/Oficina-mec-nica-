@@ -509,11 +509,15 @@ if (!configurado) {
         return { email, senha };
       }
 
+      async function aplicarLembrar() {
+        const lembrar = !$("#login-lembrar") || $("#login-lembrar").checked;
+        try { await authMod.setPersistence(auth, lembrar ? authMod.browserLocalPersistence : authMod.browserSessionPersistence); } catch (e) {}
+      }
       async function entrarComEmail() {
         const cred = lerCredenciais();
         if (!cred) return;
         mostrarErro("");
-        try { await authMod.signInWithEmailAndPassword(auth, cred.email, cred.senha); }
+        try { await aplicarLembrar(); await authMod.signInWithEmailAndPassword(auth, cred.email, cred.senha); }
         catch (e) { mostrarErro(traduzirErroAuth(e)); }
       }
       const btnEntrar = $("#btn-entrar");
@@ -525,7 +529,7 @@ if (!configurado) {
         if (!cred) return;
         mostrarErro("");
         try {
-          await authMod.createUserWithEmailAndPassword(auth, cred.email, cred.senha);
+          await aplicarLembrar(); await authMod.createUserWithEmailAndPassword(auth, cred.email, cred.senha);
           mostrarMsg("Conta criada. Você já está logado.");
         } catch (e) { mostrarErro(traduzirErroAuth(e)); }
       });
@@ -534,7 +538,7 @@ if (!configurado) {
       if (btnGoogle) btnGoogle.addEventListener("click", async () => {
         mostrarErro("");
         try {
-          await authMod.signInWithPopup(auth, provedorGoogle);
+          await aplicarLembrar(); await authMod.signInWithPopup(auth, provedorGoogle);
         } catch (e) {
           if (e && (e.code === "auth/popup-blocked" || e.code === "auth/popup-closed-by-user")) {
             try { await authMod.signInWithRedirect(auth, provedorGoogle); }
