@@ -712,5 +712,10 @@
     });
   }
 </script>
+<script>
+(function(){function olho(inp){if(inp.dataset.olho)return;inp.dataset.olho=1;var b=document.createElement('button');b.type='button';b.textContent='👁️';b.title='Mostrar ou esconder a senha';b.setAttribute('aria-label','Mostrar ou esconder a senha');b.style.cssText='margin-left:8px;background:none;border:0;cursor:pointer;font-size:1.15rem;vertical-align:middle;padding:4px';b.onclick=function(){var mostrar=inp.type==='password';inp.type=mostrar?'text':'password';b.textContent=mostrar?'🙈':'👁️';inp.focus()};inp.insertAdjacentElement('afterend',b)}
+function varrer(){document.querySelectorAll('input[type="password"]').forEach(olho)}
+varrer();new MutationObserver(varrer).observe(document.body,{childList:true,subtree:true})})();
+</script>
 </body>
 </html>
